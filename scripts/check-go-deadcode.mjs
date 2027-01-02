@@ -2,7 +2,7 @@
  * Go 全程序生产可达性门禁（调用 go.mod 锁定的 golang.org/x/tools/cmd/deadcode，零白名单、零例外）
  *
  * 通过 go list -json ./... 收集全部非测试基座生产包（排除在非测试文件中直接导入 testing / net/http/httptest
- * 的独立测试基座包），从根包 main（含 bindings.go 绑定入口）沿调用图做静态可达性分析并排除 *_test.go；
+ * 的独立测试基座包），从 cmd/kurobako 等 main 入口（含 bindings.go 绑定入口）沿调用图做静态可达性分析并排除 *_test.go；
  * 任何仅靠测试维持、失去最后一个生产 import 的孤立包或未调用生产函数/方法均直接拦截
  *
  * 挂入 bun run check:reachability 与 bun run verify:full（不放入日常增量 bun run verify，

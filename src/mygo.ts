@@ -1261,15 +1261,19 @@ export interface StackState {
   next_redo_kind?: string;
 }
 
-export type StopTextTaskOutcome = "already_completed" | "already_terminal" | "cancelled_unchanged" | "cancelled_saved_partial" | "awaiting_decision";
+export interface Status {
+  installed: boolean;
+  path?: string;
+  disabled?: boolean;
+  disabled_reason?: string;
+}
+
+export type StopTextTaskOutcome = "already_completed" | "already_terminal" | "cancelled_unchanged";
 
 export interface StopTextTaskResult {
   outcome: StopTextTaskOutcome;
   task: TaskSummary;
-  frozen_text?: string;
 }
-
-export type StoppedTextDecision = "keep" | "restore";
 
 export interface SubmitAudioFadeRequest {
   project_id: string;
@@ -1472,7 +1476,7 @@ export interface TextStreamEvent {
   phase: TextStreamPhase;
 }
 
-export type TextStreamPhase = "streaming" | "awaiting_decision" | "closed";
+export type TextStreamPhase = "streaming" | "closed";
 
 export interface TextStreamSnapshot {
   attached: boolean;
@@ -1483,7 +1487,6 @@ export interface TextStreamSnapshot {
   text: string;
   reasoning: string;
   started_at: number;
-  frozen_text?: string;
 }
 
 export interface UndoNoticeParams {
@@ -1577,8 +1580,14 @@ export interface Viewport {
 // ---- Services ----
 
 export const App = {
+  getCLIToolStatus(): Promise<Status> {
+    return call("App.GetCLIToolStatus");
+  },
   getLocaleSettings(): Promise<LocaleSettings> {
     return call("App.GetLocaleSettings");
+  },
+  installCLITool(): Promise<Status> {
+    return call("App.InstallCLITool");
   },
   setLocale(tag: string): Promise<LocaleSettings> {
     return call("App.SetLocale", tag);
@@ -1760,9 +1769,6 @@ export const Generation = {
   resetProvidersConfig(): Promise<ResetProvidersResult> {
     return call("Generation.ResetProvidersConfig");
   },
-  resolveStoppedTextTask(taskID: string, decision: StoppedTextDecision): Promise<TaskSummary> {
-    return call("Generation.ResolveStoppedTextTask", taskID, decision);
-  },
   resolveTextModel(input: ResolveTextModelInput): Promise<TextModelResolution> {
     return call("Generation.ResolveTextModel", input);
   },
@@ -1913,6 +1919,9 @@ export const Projects = {
   createCanvasNode(projectID: string, kind: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNode", projectID, kind, positionX, positionY);
   },
+  createCanvasNodeAuto(projectID: string, kind: string): Promise<CanvasNode> {
+    return call("Projects.CreateCanvasNodeAuto", projectID, kind);
+  },
   createCanvasNodeFromAsset(projectID: string, assetID: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNodeFromAsset", projectID, assetID, positionX, positionY);
   },
@@ -1924,6 +1933,9 @@ export const Projects = {
   },
   createCanvasNodeFromMediaFile(projectID: string, sourcePath: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNodeFromMediaFile", projectID, sourcePath, positionX, positionY);
+  },
+  createCanvasNodeFromMediaFileAuto(projectID: string, sourcePath: string): Promise<CanvasNode> {
+    return call("Projects.CreateCanvasNodeFromMediaFileAuto", projectID, sourcePath);
   },
   createCanvasNodeFromSavedPrompt(projectID: string, savedPromptID: string, positionX: number, positionY: number): Promise<CanvasNode> {
     return call("Projects.CreateCanvasNodeFromSavedPrompt", projectID, savedPromptID, positionX, positionY);

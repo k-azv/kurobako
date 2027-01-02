@@ -18,7 +18,7 @@
 
 `AcquireSingleInstance(dataDir, onActivate)` 取得 `kurobako.lock` 的 OS 级独占锁并启动仅绑定 `127.0.0.1` 的激活端点；锁文件在持有与释放期间保持同一 inode。已有实例时，调用方在有界窗口内读取端点，校验 loopback 后发送随机 token；运行实例确认后异步调用 `onActivate`，新进程返回 `(nil, false, nil)`
 
-任一锁或端点步骤失败均返回错误，调用方必须中止启动；不同 `dataDir` 使用不同锁与端点。Unix 使用 `flock`，Windows 使用 `LockFileEx`；`Close` 关闭 listener 与文件、释放锁，不删除锁文件
+任一锁或端点步骤失败均返回错误，调用方必须中止启动；不同 `dataDir` 使用不同锁与端点。Unix `flock` 与 Windows `LockFileEx` 原语及 `kurobako.lock` 常量复用自 `internal/controlwire`，供 CLI 无侵入探测锁持有态；`Close` 关闭 listener 与文件、释放锁，不删除锁文件
 
 ## HTTP 回环守卫
 
@@ -34,7 +34,7 @@
 
 ## 退出协调
 
-`QuitCoordinator.Shutdown` 先保存待落盘状态，成功后才停止写入、关闭订阅、按序关闭全部 `io.Closer` 并关闭数据库；保存失败返回 `ErrQuitSaveFailed` 且不释放任何资源，调用方必须保持应用可用并允许重试。桌面装配把任务引擎与媒体服务作为顺序 `io.Closer`，单实例锁最后释放；会话结束无法回滚时由桌面入口强制释放资源
+`QuitCoordinator.Shutdown` 先保存待落盘状态，成功后置 `done` 并执行可选的 `SetPreStop` 前置停服钩子（供本机控制通道在停写与关闭订阅前先删发现文件、唤醒在途等待并限时停服），再停止写入、关闭订阅、按序关闭全部 `io.Closer` 并关闭数据库；保存失败返回 `ErrQuitSaveFailed` 且不触发 `SetPreStop` 或释放任何资源，调用方必须保持应用可用并允许重试。桌面装配把任务引擎与媒体服务作为顺序 `io.Closer`，单实例锁最后释放；会话结束无法回滚时由桌面入口最先停服控制通道并强制释放资源
 
 ## 回环媒体服务
 

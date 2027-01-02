@@ -83,6 +83,7 @@ function makeFakeTextSaver(overrides: Partial<CanvasTextSaver> = {}): CanvasText
     flushText: () => {},
     flushTextAndWait: async () => {},
     invalidateCleanTextBody: () => {},
+    applyExternalTextBody: () => false,
     discardTextState: () => {},
     flushAllText: async () => {},
     clearTimers: () => {},
@@ -225,6 +226,7 @@ describe("BatchExportDialog and toolbar flow", () => {
         flushPendingComposition: () => {
           calls.push("flushIME");
         },
+        applyExternalBody: () => false,
       },
     };
     const textSaver = makeFakeTextSaver({

@@ -26,6 +26,7 @@ export const queryKeys = {
   app: {
     all: ["app"] as const,
     localeSettings: () => ["app", "locale-settings"] as const,
+    cliToolStatus: () => ["app", "cli-tool-status"] as const,
   },
   projects: {
     all: ["projects"] as const,

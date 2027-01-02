@@ -808,6 +808,12 @@ func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind st
 	})
 }
 
+func (service *Service) CreateCanvasNodeAuto(ctx context.Context, projectID, kind, nearNodeID string) (project.CanvasNode, error) {
+	return service.createCanvasNode(projectID, func() (project.CanvasNode, error) {
+		return service.projects.CreateCanvasNodeAuto(ctx, projectID, kind, nearNodeID)
+	})
+}
+
 func (service *Service) CreateCanvasNodeFromAsset(ctx context.Context, projectID, assetID string, positionX, positionY float64) (project.CanvasNode, error) {
 	return service.createCanvasNode(projectID, func() (project.CanvasNode, error) {
 		return service.projects.CreateCanvasNodeFromAsset(ctx, projectID, assetID, positionX, positionY)
@@ -944,6 +950,12 @@ func (service *Service) CreateCanvasNodeWithText(ctx context.Context, projectID,
 func (service *Service) CreateCanvasNodeFromMediaFile(ctx context.Context, projectID, sourcePath string, positionX, positionY float64) (project.CanvasNode, error) {
 	return service.createCanvasNode(projectID, func() (project.CanvasNode, error) {
 		return service.projects.CreateCanvasNodeFromMediaFile(ctx, projectID, sourcePath, positionX, positionY)
+	})
+}
+
+func (service *Service) CreateCanvasNodeFromMediaFileAuto(ctx context.Context, projectID, sourcePath, nearNodeID string) (project.CanvasNode, error) {
+	return service.createCanvasNode(projectID, func() (project.CanvasNode, error) {
+		return service.projects.CreateCanvasNodeFromMediaFileAuto(ctx, projectID, sourcePath, nearNodeID)
 	})
 }
 

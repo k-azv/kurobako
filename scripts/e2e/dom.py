@@ -362,7 +362,11 @@ def add_node(automation: Automation, kind: str) -> str:
     wait_selector(automation, f"[data-testid=add-{kind}]", f"create menu {kind}")
     click(automation, f"[data-testid=add-{kind}]")
     wait_for(automation, f"return document.querySelectorAll('.react-flow__node').length==={len(before) + 1};", f"{kind} node")
-    return next(nid for nid in node_ids(automation) if nid not in before)
+    nid = next(nid for nid in node_ids(automation) if nid not in before)
+    # toolbar-add 挂载节点后才调用 focusNode 选中并启动 260ms setCenter 动画；先等选中再等视口稳定，避免后续 UpdateViewport 被 onMoveEnd 覆写
+    wait_selector(automation, f'.react-flow__node[data-id="{nid}"].selected', f"{kind} node selected", timeout=5.0)
+    wait_viewport_stable(automation, f"{kind} node focus", timeout=5.0)
+    return nid
 
 
 def add_node_at(automation: Automation, kind: str, client_x: float, client_y: float) -> str:

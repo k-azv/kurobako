@@ -415,3 +415,41 @@ func TestRedoCreateNodeSupportsChainedMoveAndRenameRedo(t *testing.T) {
 		t.Fatalf("node after rename redo = %#v, err=%v", restored, err)
 	}
 }
+
+func TestRedoCreateCanvasNodeAutoPreservesPosition(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	proj, err := f.projects.CreateProject(f.ctx, "自动落位撤销")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := f.undo.CreateCanvasNodeAuto(f.ctx, proj.ID, "image", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.X != 0 || first.Y != 0 {
+		t.Fatalf("first auto node = (%v,%v), want (0,0)", first.X, first.Y)
+	}
+
+	imgPath := testkit.WritePNG(t, t.TempDir(), "auto-undo.png", 64, 48)
+	second, err := f.undo.CreateCanvasNodeFromMediaFileAuto(f.ctx, proj.ID, imgPath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.X != 224+36 || second.Y != 0 {
+		t.Fatalf("second auto node = (%v,%v), want (260,0)", second.X, second.Y)
+	}
+	fullSecond, err := f.nodes.GetNode(f.ctx, second.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindCreateNode {
+		t.Fatalf("undo second = %#v, err=%v", res, err)
+	}
+	if _, err := f.nodes.GetNode(f.ctx, second.Node.ID); err == nil {
+		t.Fatal("second node still exists after undo")
+	}
+	assertCreateRedoRestores(t, f, proj.ID, second, fullSecond)
+}

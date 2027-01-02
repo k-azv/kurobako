@@ -50,7 +50,20 @@ func (service *Service) independentGenerationAsset(ctx context.Context, projectI
 	return assetRecord, nil
 }
 
-func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary generation.TaskSummary, err error) {
+// SubmitNodeOptions 控制提交生成任务时的非持久化协作选项（如外部 CLI 绕过桌面撤销栈）
+type SubmitNodeOptions struct {
+	SkipUndo bool
+}
+
+func (service *Service) SubmitNodeTask(ctx context.Context, id string) (generation.TaskSummary, error) {
+	tasks, err := service.SubmitNodeTasks(ctx, id, SubmitNodeOptions{})
+	if err != nil {
+		return generation.TaskSummary{}, err
+	}
+	return tasks[0], nil
+}
+
+func (service *Service) SubmitNodeTasks(ctx context.Context, id string, opts SubmitNodeOptions) (tasks []generation.TaskSummary, err error) {
 	var (
 		afterCommit     func()
 		createdAssetIDs []string
@@ -82,7 +95,7 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 			return err
 		}
 		var commit func()
-		summary, commit, err = service.catalog.SubmitTask(ctx, generation.TaskSubmission{
+		tasks, commit, err = service.catalog.SubmitTaskBatch(ctx, generation.TaskSubmission{
 			ProjectID:      record.ProjectID,
 			NodeID:         record.ID,
 			NodeKind:       record.Type,
@@ -95,6 +108,7 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 			CandidateCount: normalizeCandidateCount(record.Type, config.CandidateCount),
 			PreStatements:  plan.preStatements,
 			PendingAssets:  plan.pendingAssets,
+			SkipUndo:       opts.SkipUndo,
 		})
 		if err != nil {
 			return err
@@ -104,16 +118,16 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 		return nil
 	})
 	if err != nil {
-		return generation.TaskSummary{}, err
+		return nil, err
 	}
 	if afterCommit == nil {
-		return generation.TaskSummary{}, fmt.Errorf("node: generation submission returned no commit callback")
+		return nil, fmt.Errorf("node: generation submission returned no commit callback")
 	}
 	for _, assetID := range createdAssetIDs {
 		service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetID, Kind: "created"})
 	}
 	afterCommit()
-	return summary, nil
+	return tasks, nil
 }
 
 func submitPreflightError(result evaluatedConfigResult) error {

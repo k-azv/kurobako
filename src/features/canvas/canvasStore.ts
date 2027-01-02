@@ -90,8 +90,15 @@ export interface CanvasStoreState {
   readonly spacePanActive: boolean;
   setToolMode: (mode: CanvasToolMode) => void;
   setSpacePanActive: (active: boolean) => void;
-  applySnapshot: (snapshot: Canvas, revision?: number, changedNodeID?: string) => boolean;
-  applyLayouts: (layouts: readonly NodeLayout[], revision?: number) => boolean;
+  applySnapshot: (
+    snapshot: Canvas,
+    revision?: number,
+    changedNodeID?: string | ReadonlySet<string>,
+  ) => boolean;
+  applyLayouts: (
+    layouts: readonly NodeLayout[],
+    revision?: number | ReadonlyMap<string, number>,
+  ) => boolean;
   applyTaskView: (taskView: CanvasTaskView) => void;
   applyFlowNodeChanges: (
     changes: NodeChange<CanvasFlowNode>[],
@@ -227,7 +234,7 @@ function reconcileNodes(
   currentNodes: readonly CanvasFlowNode[],
   activeLayoutOverlays: Readonly<Record<string, ActiveLayoutOverlay>>,
   taskView: CanvasTaskView,
-  changedNodeID?: string,
+  changedNodeID?: string | ReadonlySet<string>,
 ): CanvasFlowNode[] {
   const existingByID = new Map(currentNodes.map((node) => [node.id, node]));
   const nextNodes: CanvasFlowNode[] = [];
@@ -243,8 +250,11 @@ function reconcileNodes(
     const nextType = record.node.type as NodeKind;
     const nextMedia = record.node.media ?? null;
     const nextVersionPreviews = record.node.version_previews;
-    const nextRevision =
-      (existing?.data.revision ?? 0) + (changedNodeID === record.node.id ? 1 : 0);
+    const isChangedNode =
+      typeof changedNodeID === "string"
+        ? changedNodeID === record.node.id
+        : (changedNodeID?.has(record.node.id) ?? false);
+    const nextRevision = (existing?.data.revision ?? 0) + (isChangedNode ? 1 : 0);
     const nextTaskLocked = taskView.lockedNodeIDs.has(record.node.id);
     const nextDisplayTask = taskView.nodeDisplayTaskByNode.get(record.node.id) ?? null;
     const nextLatestTask = taskView.latestTaskByNode?.get(record.node.id) ?? null;
@@ -346,6 +356,7 @@ function reconcileNodeProjection(
 }
 
 const emptyNodeProjection: CanvasNodeProjectionMap = new Map();
+const SYNC_COALESCE_MS = 50;
 
 export function createCanvasStore(): StoreApi<CanvasStoreState> {
   const preUndoFlushers = new Set<PreUndoFlushCallback>();
@@ -462,16 +473,20 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
     applyLayouts(layouts, revision): boolean {
       const state = get();
       if (layouts.length === 0) {
-        return !isStaleRevision(revision, state.lastRevision);
+        return typeof revision === "number" ? !isStaleRevision(revision, state.lastRevision) : true;
       }
 
       const layoutsByID = new Map<string, NodeLayout>();
       for (const layout of layouts) {
+        const nodeRevision = typeof revision === "number" ? revision : revision?.get(layout.id);
         const floorRevision = Math.max(state.lastRevision, nodeLayoutRevisions.get(layout.id) ?? 0);
-        if (isStaleRevision(revision, floorRevision)) continue;
+        if (isStaleRevision(nodeRevision, floorRevision)) continue;
         layoutsByID.set(layout.id, layout);
-        if (revision !== undefined && revision > (nodeLayoutRevisions.get(layout.id) ?? 0)) {
-          nodeLayoutRevisions.set(layout.id, revision);
+        if (
+          nodeRevision !== undefined &&
+          nodeRevision > (nodeLayoutRevisions.get(layout.id) ?? 0)
+        ) {
+          nodeLayoutRevisions.set(layout.id, nodeRevision);
         }
       }
       if (layoutsByID.size === 0) {
@@ -872,23 +887,26 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       const fetchLayouts = options.fetchLayouts ?? api.projects.getCanvasLayouts;
       const subscribe = options.subscribe ?? subscribeResourceChanges;
 
-      const applySavedLayouts = (layouts: readonly NodeLayout[], revision?: number) => {
-        if (!layouts.length) return;
-        const accepted = get().applyLayouts(layouts, revision);
-        if (!accepted) return;
+      const applySavedLayoutsWithRevision = (
+        layouts: readonly NodeLayout[],
+        revision?: number | ReadonlyMap<string, number>,
+      ) => {
+        if (!layouts.length || !get().applyLayouts(layouts, revision)) return;
         options.setNextZIndex(
           Math.max(options.getNextZIndex(), ...layouts.map(({ z_index }) => z_index + 1)),
         );
       };
 
-      const reload = async (changedNodeID?: string, revision?: number): Promise<boolean> => {
+      const runReload = async (
+        changedNodeID?: string | ReadonlySet<string>,
+        revision?: number,
+      ): Promise<boolean> => {
         const generation = ++loadGeneration;
         const snapshot = await fetchCanvas(options.projectID);
         if (!isCurrent() || generation !== loadGeneration) return false;
         // 先校验同步轮次与快照版本，确认接纳后再基于接纳前记录执行清理副作用
         const previousRecords = get().records;
-        const accepted = get().applySnapshot(snapshot, revision, changedNodeID);
-        if (!accepted) return false;
+        if (!get().applySnapshot(snapshot, revision, changedNodeID)) return false;
         const liveNodeIDs = new Set(snapshot.nodes.map((record) => record.node.id));
         for (const record of previousRecords) {
           if (liveNodeIDs.has(record.node.id)) continue;
@@ -902,6 +920,64 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
         get().setReadState("ready");
         return true;
       };
+      const isFreshLayout = (nodeID: string, revision: number | undefined) =>
+        revision === undefined ||
+        revision >= Math.max(get().lastRevision, nodeLayoutRevisions.get(nodeID) ?? 0);
+
+      const createBatcher = <Batch>(run: (batch: Batch) => Promise<void>) => {
+        let pending: Batch | null = null;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let inFlight = false;
+        const drain = () => {
+          timer = undefined;
+          if (!isCurrent() || pending === null || inFlight) return;
+          const batch = pending;
+          pending = null;
+          inFlight = true;
+          void options.queue
+            .enqueue(async () => {
+              try {
+                if (isCurrent()) await run(batch);
+              } finally {
+                inFlight = false;
+                if (isCurrent() && pending !== null) drain();
+              }
+            })
+            .catch(() => {});
+        };
+        return {
+          schedule(merge: (current: Batch | null) => Batch) {
+            pending = merge(pending);
+            // 固定 50ms 窗口而非滑动防抖，防止高频连续写入饿死画布刷新
+            if (timer === undefined && !inFlight) timer = setTimeout(drain, SYNC_COALESCE_MS);
+          },
+          dispose() {
+            if (timer !== undefined) clearTimeout(timer);
+            timer = undefined;
+            pending = null;
+          },
+        };
+      };
+
+      const canvasBatch = createBatcher<{ changedNodeIDs: Set<string>; maxRevision: number }>(
+        async (batch) => {
+          await runReload(
+            batch.changedNodeIDs.size > 0 ? batch.changedNodeIDs : undefined,
+            batch.maxRevision || undefined,
+          );
+        },
+      );
+      const layoutBatch = createBatcher<{
+        nodeIDs: Set<string>;
+        nodeRevisions: Map<string, number>;
+      }>(async (batch) => {
+        const freshNodeIDs = Array.from(batch.nodeIDs).filter((nodeID) =>
+          isFreshLayout(nodeID, batch.nodeRevisions.get(nodeID)),
+        );
+        if (!freshNodeIDs.length) return;
+        const layouts = await fetchLayouts(options.projectID, freshNodeIDs);
+        if (isCurrent()) applySavedLayoutsWithRevision(layouts, batch.nodeRevisions);
+      });
 
       const unsubscribe = subscribe((change) => {
         if (!isCurrent()) return;
@@ -909,29 +985,24 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
         if (change.resource === "canvas-layout") {
           const nodeIDs = change.layout?.node_ids;
           if (change.id !== options.projectID || !nodeIDs?.length) return;
-          const snapshotRevision = get().lastRevision;
-          const freshNodeIDs =
-            change.revision > 0
-              ? nodeIDs.filter(
-                  (nodeID) =>
-                    change.revision >=
-                    Math.max(snapshotRevision, nodeLayoutRevisions.get(nodeID) ?? 0),
-                )
-              : nodeIDs;
-          if (freshNodeIDs.length === 0) return;
-          void options.queue.enqueue(async () => {
-            if (!isCurrent()) return;
-            const layouts = await fetchLayouts(options.projectID, freshNodeIDs);
-            if (isCurrent()) applySavedLayouts(layouts, change.revision || undefined);
+          const revision = change.revision > 0 ? change.revision : undefined;
+          const freshNodeIDs = nodeIDs.filter((nodeID) => isFreshLayout(nodeID, revision));
+          if (!freshNodeIDs.length) return;
+          layoutBatch.schedule((current) => {
+            const next = current ?? { nodeIDs: new Set(), nodeRevisions: new Map() };
+            for (const nodeID of freshNodeIDs) {
+              next.nodeIDs.add(nodeID);
+              if (change.revision > (next.nodeRevisions.get(nodeID) ?? 0)) {
+                next.nodeRevisions.set(nodeID, change.revision);
+              }
+            }
+            return next;
           });
           return;
         }
 
         if (change.revision > 0 && change.revision < get().lastRevision) return;
-
-        if (change.resource === "node" && change.id) {
-          options.invalidateCleanTextBody(change.id);
-        }
+        if (change.resource === "node" && change.id) options.invalidateCleanTextBody(change.id);
         if (change.resource === "node" && change.kind === "deleted" && change.id) {
           options.onNodeDeleted(change.id);
           options.discardTextState(change.id);
@@ -949,36 +1020,40 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
           records.some((record) => record.node.current_asset_id === change.id);
         if (!currentProjectChanged && !knownNodeChanged && !knownAssetChanged) return;
 
-        void options.queue.enqueue(async () => {
-          if (isCurrent()) {
-            await reload(
-              change.resource === "node" ? change.id : undefined,
-              change.revision || undefined,
-            );
-          }
+        canvasBatch.schedule((current) => {
+          const next = current ?? { changedNodeIDs: new Set(), maxRevision: 0 };
+          if (change.resource === "node" && change.id) next.changedNodeIDs.add(change.id);
+          if (change.revision > next.maxRevision) next.maxRevision = change.revision;
+          return next;
         });
       });
 
       const enqueueInitialLoad = () => {
         if (get().readState !== "ready") get().setReadState("loading");
-        const load = options.queue.enqueue(async () => {
-          if (isCurrent()) await reload();
-        });
-        void load.catch(() => {
-          if (isCurrent() && get().readState !== "ready") get().setReadState("error");
-        });
+        void options.queue
+          .enqueue(async () => {
+            if (isCurrent()) await runReload();
+          })
+          .catch(() => {
+            if (isCurrent() && get().readState !== "ready") get().setReadState("error");
+          });
       };
 
       const dispose = () => {
         // 归零 activeEpoch 阻止 StrictMode cleanup 后旧轮次排队任务在重挂载后重新发起读取
-        if (activeEpoch === epoch) {
-          activeEpoch = 0;
-        }
+        if (activeEpoch === epoch) activeEpoch = 0;
         loadGeneration += 1;
+        canvasBatch.dispose();
+        layoutBatch.dispose();
         unsubscribe();
       };
 
-      return { reload, applySavedLayouts, enqueueInitialLoad, dispose };
+      return {
+        reload: (changedNodeID, revision) => runReload(changedNodeID, revision),
+        applySavedLayouts: (layouts, revision) => applySavedLayoutsWithRevision(layouts, revision),
+        enqueueInitialLoad,
+        dispose,
+      };
     },
 
     reset(): void {
@@ -1027,6 +1102,11 @@ export interface CanvasTextSaver {
   flushText: (nodeID: string) => void;
   flushTextAndWait: (nodeID: string) => Promise<void>;
   invalidateCleanTextBody: (nodeID: string) => void;
+  applyExternalTextBody: (
+    nodeID: string,
+    body: string,
+    apply: (body: string) => boolean,
+  ) => boolean;
   discardTextState: (nodeID: string) => void;
   flushAllText: () => Promise<void>;
   clearTimers: () => void;
@@ -1040,8 +1120,16 @@ export function createTextSaver(options: {
   onError: (message: string) => void;
   clearErrorIfCurrent: (message: string) => void;
   onRevisionChange: (nodeID: string) => void;
+  onExternalBodyInvalidated?: (nodeID: string) => void;
 }): CanvasTextSaver {
-  const { queue, isTaskLocked, onError, clearErrorIfCurrent, onRevisionChange } = options;
+  const {
+    queue,
+    isTaskLocked,
+    onError,
+    clearErrorIfCurrent,
+    onRevisionChange,
+    onExternalBodyInvalidated,
+  } = options;
   const bodies = new Map<string, string>();
   const savedBodies = new Map<string, string>();
   // 只读卡片懒加载缓存：独立于 bodies，避免覆盖流式正文或触发 onRevisionChange 误关长度提示
@@ -1160,11 +1248,21 @@ export function createTextSaver(options: {
     },
     invalidateCleanTextBody: (nodeID) => {
       loadedBodies.delete(nodeID);
-      if (!bodies.has(nodeID)) return;
       if (hasUnsavedLocalText(nodeID)) return;
-      bodies.delete(nodeID);
-      savedBodies.delete(nodeID);
-      onRevisionChange(nodeID);
+      if (bodies.has(nodeID)) {
+        bodies.delete(nodeID);
+        savedBodies.delete(nodeID);
+        onRevisionChange(nodeID);
+      }
+      onExternalBodyInvalidated?.(nodeID);
+    },
+    applyExternalTextBody: (nodeID, body, apply) => {
+      if (hasUnsavedLocalText(nodeID)) return false;
+      if (!apply(body)) return false;
+      clearTimer(nodeID);
+      bodies.set(nodeID, body);
+      savedBodies.set(nodeID, body);
+      return true;
     },
     discardTextState: (nodeID) => {
       clearTimer(nodeID);

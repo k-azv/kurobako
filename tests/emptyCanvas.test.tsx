@@ -27,7 +27,7 @@ function createEmptyCanvasBackend(
         if (initialCanvas instanceof Error) throw initialCanvas;
         return initialCanvas;
       }
-      if (method === "Projects.CreateCanvasNode") {
+      if (method === "Projects.CreateCanvasNodeAuto") {
         const created = makeCanvasNode({
           node: { id: "node-1", project_id: project.id, type: String(args[1]), name: "文本 1" },
         });

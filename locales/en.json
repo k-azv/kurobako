@@ -106,6 +106,24 @@
   "@errLocaleUnsupported": {
     "description": "Error when choosing an interface language outside the supported catalog whitelist."
   },
+  "errCliInstallConflict": "A non-symlink file already exists at {path}",
+  "@errCliInstallConflict": {
+    "description": "Error when installing the command-line tool symlink would overwrite an external non-symlink file.",
+    "placeholders": {
+      "path": {
+        "type": "String",
+        "example": "/usr/local/bin/kurobako"
+      }
+    }
+  },
+  "errCliInstallDisabled": "Command-line tool installation is unavailable in this environment",
+  "@errCliInstallDisabled": {
+    "description": "Error when trying to install the command-line tool in a development build or temporary disk image."
+  },
+  "errCliInstallFailed": "Failed to install command-line tool",
+  "@errCliInstallFailed": {
+    "description": "Fallback error when installing or registering the command-line tool fails."
+  },
   "errMediaOperationFailed": "Media operation failed. Please try again",
   "@errMediaOperationFailed": {
     "description": "Fallback error message for media operations on canvas."
@@ -805,10 +823,6 @@
   "errTaskStateConflict": "Task status has changed",
   "@errTaskStateConflict": {
     "description": "Error when a task action conflicts with the task's current state."
-  },
-  "errInvalidDecision": "Invalid stop decision",
-  "@errInvalidDecision": {
-    "description": "Error when resolving a stopped text task with an unsupported decision."
   },
   "errTaskCannotCancel": "Task cannot be cancelled at this stage",
   "@errTaskCannotCancel": {
@@ -2834,6 +2848,34 @@
   "@settingsLanguageSystem": {
     "description": "First item in the interface language menu that follows the operating system language."
   },
+  "settingsCliLabel": "Command-line tool",
+  "@settingsCliLabel": {
+    "description": "Label of the command-line tool installation row in the General settings section."
+  },
+  "settingsCliNotInstalled": "Not installed",
+  "@settingsCliNotInstalled": {
+    "description": "Status text shown when the command-line tool is not installed in PATH."
+  },
+  "settingsCliInstall": "Install",
+  "@settingsCliInstall": {
+    "description": "Action button to install the command-line tool into PATH."
+  },
+  "settingsCliReinstall": "Reinstall",
+  "@settingsCliReinstall": {
+    "description": "Action button to reinstall or repair the command-line tool in PATH."
+  },
+  "settingsCliDisabledDev": "Unavailable in development builds",
+  "@settingsCliDisabledDev": {
+    "description": "Tooltip explaining why command-line tool installation is disabled in development builds."
+  },
+  "settingsCliDisabledReadOnly": "Move Kurobako out of the disk image before installing",
+  "@settingsCliDisabledReadOnly": {
+    "description": "Tooltip explaining why command-line tool installation is disabled when running from a read-only macOS disk image."
+  },
+  "settingsCliDisabledTranslocated": "Move Kurobako to Applications before installing",
+  "@settingsCliDisabledTranslocated": {
+    "description": "Tooltip explaining why command-line tool installation is disabled when running under macOS App Translocation."
+  },
   "projectsListAriaLabel": "Project list",
   "@projectsListAriaLabel": {
     "description": "Accessible label for the project cards grid section on the home screen."
@@ -3563,26 +3605,6 @@
         "example": "3"
       }
     }
-  },
-  "tasksStopDecisionDialogTitle": "Keep the generated text?",
-  "@tasksStopDecisionDialogTitle": {
-    "description": "Title of the dialog asking whether to keep generated text over the current text node body."
-  },
-  "tasksStopDecisionDialogDescription": "The node already has text. Keep and overwrite writes the generated text to the node (Undo restores it); restore keeps the original text",
-  "@tasksStopDecisionDialogDescription": {
-    "description": "Explanation of overwrite and restore outcomes in the text stop decision dialog."
-  },
-  "tasksStopDecisionPreviewLabel": "Generated text preview",
-  "@tasksStopDecisionPreviewLabel": {
-    "description": "Label above the frozen generated text preview in the text stop decision dialog."
-  },
-  "tasksStopDecisionKeepButton": "Keep and overwrite",
-  "@tasksStopDecisionKeepButton": {
-    "description": "Primary button in the text stop decision dialog that writes the generated text over the existing node text."
-  },
-  "tasksStopDecisionRestoreButton": "Restore original",
-  "@tasksStopDecisionRestoreButton": {
-    "description": "Button in the text stop decision dialog that keeps the existing node text under the stopped task's current text body."
   },
   "tasksActionRetry": "Retry {action}",
   "@tasksActionRetry": {

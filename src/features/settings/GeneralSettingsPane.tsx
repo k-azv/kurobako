@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Globe } from "@/components/ui/icons";
+import { Button } from "@/components/ui/button";
+import { Globe, Terminal } from "@/components/ui/icons";
 import {
   Select,
   SelectContent,
@@ -8,7 +9,12 @@ import {
   SelectSeparator,
   SelectTrigger,
 } from "@/components/ui/select";
-import { api, formatApiError, type LocaleSettings } from "@/api/client";
+import {
+  api,
+  formatApiError,
+  type LocaleSettings,
+  type Status as CLIToolStatus,
+} from "@/api/client";
 import { queryKeys } from "@/api/queries";
 import { syncEffectiveLocale, useLocale } from "@/lib/i18n";
 
@@ -18,13 +24,20 @@ export function GeneralSettingsPane(): React.JSX.Element {
   const { messages, locale } = useLocale();
   const queryClient = useQueryClient();
   const languageLabelId = useId();
+  const cliLabelId = useId();
   const previousLocaleRef = useRef(locale);
   const latestSeqRef = useRef(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [cliErrorMessage, setCliErrorMessage] = useState<string | null>(null);
 
   const settingsQuery = useQuery({
     queryKey: queryKeys.app.localeSettings(),
     queryFn: () => api.app.getLocaleSettings(),
+  });
+
+  const cliStatusQuery = useQuery({
+    queryKey: queryKeys.app.cliToolStatus(),
+    queryFn: () => api.app.getCLIToolStatus(),
   });
 
   useEffect(() => {
@@ -54,6 +67,17 @@ export function GeneralSettingsPane(): React.JSX.Element {
     },
   });
 
+  const cliMutation = useMutation({
+    mutationFn: () => api.app.installCLITool(),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<CLIToolStatus>(queryKeys.app.cliToolStatus(), updated);
+      setCliErrorMessage(null);
+    },
+    onError: (error) => {
+      setCliErrorMessage(formatApiError(error, "general"));
+    },
+  });
+
   const settings = settingsQuery.data;
   let selectValue: string | null = null;
   let currentLabel = messages.sharedStateLoading();
@@ -77,10 +101,41 @@ export function GeneralSettingsPane(): React.JSX.Element {
     mutation.mutate(targetTag);
   };
 
+  const cliStatus = cliStatusQuery.data;
+  let cliStatusText = messages.sharedStateLoading();
+  if (cliStatus) {
+    cliStatusText =
+      cliStatus.installed && cliStatus.path ? cliStatus.path : messages.settingsCliNotInstalled();
+  }
+
+  let cliDisabledTitle: string | undefined;
+  if (cliStatus?.disabled) {
+    switch (cliStatus.disabled_reason) {
+      case "readonly_volume":
+        cliDisabledTitle = messages.settingsCliDisabledReadOnly();
+        break;
+      case "translocated":
+        cliDisabledTitle = messages.settingsCliDisabledTranslocated();
+        break;
+      default:
+        cliDisabledTitle = messages.settingsCliDisabledDev();
+        break;
+    }
+  }
+
+  const handleCliInstall = (): void => {
+    if (!cliStatus || cliStatus.disabled || cliMutation.isPending) return;
+    setCliErrorMessage(null);
+    cliMutation.mutate();
+  };
+
   const queryErrorText = settingsQuery.isError
     ? formatApiError(settingsQuery.error, "general")
     : null;
-  const errorText = errorMessage ?? queryErrorText;
+  const cliQueryErrorText = cliStatusQuery.isError
+    ? formatApiError(cliStatusQuery.error, "general")
+    : null;
+  const errorText = errorMessage ?? queryErrorText ?? cliErrorMessage ?? cliQueryErrorText;
 
   return (
     <div className="flex w-full flex-col gap-3">
@@ -135,6 +190,45 @@ export function GeneralSettingsPane(): React.JSX.Element {
               ))}
             </SelectContent>
           </Select>
+        </div>
+        <div className="flex min-h-[58px] items-center justify-between gap-6 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span
+              className="grid size-8 flex-none place-items-center rounded-sm border border-border-subtle bg-interactive-subtle text-ink-secondary"
+              aria-hidden="true"
+            >
+              <Terminal size={15} />
+            </span>
+            <div className="min-w-0">
+              <span
+                id={cliLabelId}
+                className="block truncate text-[13px] leading-[1.35] font-semibold text-ink-primary"
+              >
+                {messages.settingsCliLabel()}
+              </span>
+              <span
+                className={
+                  cliStatus?.installed
+                    ? "block truncate font-mono text-[11px] leading-[1.35] text-ink-muted select-text"
+                    : "block truncate text-[12px] leading-[1.35] text-ink-muted"
+                }
+                data-testid="settings-cli-status"
+              >
+                {cliStatusText}
+              </span>
+            </div>
+          </div>
+          <Button
+            variant={cliStatus?.installed ? "secondary" : "primary"}
+            size="sm"
+            data-testid="settings-cli-action"
+            aria-describedby={cliLabelId}
+            title={cliDisabledTitle}
+            disabled={!cliStatus || cliStatus.disabled || cliMutation.isPending}
+            onClick={handleCliInstall}
+          >
+            {cliStatus?.installed ? messages.settingsCliReinstall() : messages.settingsCliInstall()}
+          </Button>
         </div>
       </div>
       {errorText ? (

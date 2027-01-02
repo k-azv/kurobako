@@ -34,6 +34,7 @@ type EditorPhase = "idle" | "active" | "releasing";
 
 export interface TextEditorHandle {
   flushPendingComposition: () => void;
+  applyExternalBody: (body: string) => boolean;
 }
 
 export interface TextEditorProps {
@@ -203,11 +204,35 @@ export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function
   });
   editorRef.current = editor;
 
+  const applyExternalBody = (body: string): boolean => {
+    const instance = editorRef.current;
+    if (!instance || instance.isDestroyed) return false;
+    if (
+      compositionRef.current?.isActive ||
+      (instance.view.composing && instance.view.hasFocus()) ||
+      reportTimerRef.current !== undefined ||
+      editorMarkdown(instance) !== lastReported.current
+    ) {
+      return false;
+    }
+    const currentMarkdown = editorMarkdown(instance);
+    if (body === currentMarkdown) {
+      lastReported.current = currentMarkdown;
+      return true;
+    }
+    instance.chain().setMeta("addToHistory", false).setContent(body, { emitUpdate: false }).run();
+    lastReported.current = editorMarkdown(instance);
+    return true;
+  };
+
   useImperativeHandle(
     ref,
     () => ({
       flushPendingComposition() {
         flushEdits();
+      },
+      applyExternalBody(body: string) {
+        return applyExternalBody(body);
       },
     }),
     [],

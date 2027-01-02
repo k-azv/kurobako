@@ -362,13 +362,13 @@ describe("canvas geometry consumers and resize interaction synergy", () => {
     );
   });
 
-  test("creating a node in a narrow 600x600 viewport places it outside an enlarged 900x900 node", async () => {
+  test("toolbar node creation delegates placement to backend CreateCanvasNodeAuto without viewport coordinates", async () => {
     const prevWidth = window.innerWidth;
     const prevHeight = window.innerHeight;
     Object.assign(window, { innerWidth: 600, innerHeight: 600 });
     try {
-      const project: Project = makeProject({ id: "narrow-create", name: "窄窗放大避让" });
-      const createdPositions: Array<{ x: number; y: number }> = [];
+      const project: Project = makeProject({ id: "narrow-create", name: "窄窗自动落位" });
+      const autoCreateCalls: unknown[][] = [];
       const hugeNode = makeCanvasNode({
         node: makeNode({
           id: "huge-img",
@@ -386,14 +386,12 @@ describe("canvas geometry consumers and resize interaction synergy", () => {
         project,
         nodes: [hugeNode],
         handle: async (method, args) => {
-          if (method === "Projects.CreateCanvasNode") {
-            const posX = args[2] as number;
-            const posY = args[3] as number;
-            createdPositions.push({ x: posX, y: posY });
+          if (method === "Projects.CreateCanvasNodeAuto") {
+            autoCreateCalls.push([...args]);
             return makeCanvasNode({
               node: makeNode({ id: "created-1", name: "新图", type: "image" }),
-              x: posX,
-              y: posY,
+              x: 786,
+              y: -150,
               width: 224,
               height: 126,
               z_index: 2,
@@ -412,15 +410,8 @@ describe("canvas geometry consumers and resize interaction synergy", () => {
       await click(view.byTestID("toolbar-add"));
       await waitFor(() => Boolean(view.queryTestID("add-image")), "add menu open");
       await click(view.byTestID("add-image"));
-      await waitFor(() => createdPositions.length === 1, "node created");
-
-      const pos = createdPositions[0]!;
-      const overlapsHuge =
-        pos.x < hugeNode.x + hugeNode.width &&
-        pos.x + 224 > hugeNode.x &&
-        pos.y < hugeNode.y + hugeNode.height &&
-        pos.y + 126 > hugeNode.y;
-      expect(overlapsHuge).toBe(false);
+      await waitFor(() => autoCreateCalls.length === 1, "node created");
+      expect(autoCreateCalls).toEqual([["narrow-create", "image"]]);
     } finally {
       Object.assign(window, { innerWidth: prevWidth, innerHeight: prevHeight });
     }

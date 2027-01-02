@@ -204,7 +204,7 @@ func (engine *taskEngine) settleTextStreamForQuit(taskID string) {
 			session.mu.Unlock()
 			return
 		}
-		_, cancel := session.claimStopLocked()
+		cancel := session.claimStopLocked()
 		session.mu.Unlock()
 		if cancel != nil {
 			cancel()

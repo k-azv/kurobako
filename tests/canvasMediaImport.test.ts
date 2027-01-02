@@ -68,6 +68,7 @@ function createActions(
     isTaskLocked?: (nodeID: string) => boolean;
     reload?: (nodeID?: string) => Promise<void>;
     showNotice?: (text: string) => void;
+    focusNode?: ActionsOpts["focusNode"];
   } = {},
 ) {
   const reloads: Array<string | undefined> = [];
@@ -93,6 +94,7 @@ function createActions(
     setError: noop,
     confirmConfigOverwrite: async () => true,
     onConfigApplied: noop,
+    focusNode: overrides.focusNode,
   });
   return { actions, reloads };
 }
@@ -115,6 +117,84 @@ const makeMediaNode = (id: string, currentAssetID = ""): Node => ({
 });
 
 describe("createMedia", () => {
+  test("creates a node without coordinates through the backend auto-placement entry and focuses it", async () => {
+    const calls = installBackend({
+      "Projects.CreateCanvasNodeAuto": () => ({ node: { id: "node-auto" } }),
+      "Projects.CreateCanvasNodeFromMediaFileAuto": () => ({ node: { id: "node-media-auto" } }),
+    });
+    const focused: Array<{
+      id: string;
+      options?: { openConfig?: boolean; allowRecordFallback?: boolean };
+    }> = [];
+    const { actions, reloads } = createActions({
+      focusNode: (id, options) => {
+        focused.push({ id, options });
+        return true;
+      },
+    });
+
+    await expect(actions.add("image")).resolves.toBe("node-auto");
+    await expect(
+      actions.createMedia(undefined, { kind: "path", path: "/tmp/auto.png" }),
+    ).resolves.toBe("node-media-auto");
+    expect(calls).toEqual([
+      { method: "Projects.CreateCanvasNodeAuto", args: ["project", "image"] },
+      { method: "Projects.CreateCanvasNodeFromMediaFileAuto", args: ["project", "/tmp/auto.png"] },
+    ]);
+    expect(reloads).toEqual([undefined, "node-media-auto"]);
+    expect(focused).toEqual([
+      { id: "node-auto", options: { openConfig: false, allowRecordFallback: true } },
+      { id: "node-media-auto", options: { openConfig: false, allowRecordFallback: true } },
+    ]);
+  });
+
+  test("does not focus newly created nodes when explicit screenPoint is provided", async () => {
+    installBackend({
+      "Projects.CreateCanvasNode": () => ({ node: { id: "node-explicit" } }),
+      "Projects.CreateCanvasNodeFromMediaFile": () => ({ node: { id: "node-path" } }),
+    });
+    const focused: string[] = [];
+    const { actions, reloads } = createActions({
+      focusNode: (id) => {
+        focused.push(id);
+        return true;
+      },
+    });
+
+    await expect(actions.add("image", { x: 40, y: 60 })).resolves.toBe("node-explicit");
+    await expect(
+      actions.createMedia({ x: 100, y: 200 }, { kind: "path", path: "/tmp/a.png" }, { x: 5, y: 7 }),
+    ).resolves.toBe("node-path");
+    expect(reloads).toEqual([undefined, "node-path"]);
+    expect(focused).toEqual([]);
+  });
+
+  test("does not focus when reloadCanvas fails after auto-placement creation", async () => {
+    const notices: string[] = [];
+    installBackend({
+      "Projects.CreateCanvasNodeAuto": () => ({ node: { id: "node-auto" } }),
+      "Projects.CreateCanvasNodeFromMediaFileAuto": () => ({ node: { id: "node-media-auto" } }),
+    });
+    const focused: string[] = [];
+    const { actions } = createActions({
+      reload: async () => {
+        throw new Error("reload failed");
+      },
+      showNotice: (text) => notices.push(text),
+      focusNode: (id) => {
+        focused.push(id);
+        return true;
+      },
+    });
+
+    await expect(actions.add("image")).resolves.toBe("node-auto");
+    await expect(
+      actions.createMedia(undefined, { kind: "path", path: "/tmp/auto.png" }),
+    ).resolves.toBe("node-media-auto");
+    expect(notices).toHaveLength(2);
+    expect(focused).toEqual([]);
+  });
+
   test("creates a node from a local path through the atomic backend entry", async () => {
     const calls = installBackend({
       "Projects.CreateCanvasNodeFromMediaFile": () => ({ node: { id: "node-path" } }),
@@ -322,7 +402,7 @@ describe("reload resilience, deleteNodes retention, and undo asset detection", (
   test("add, createMedia, and dropLibraryItem keep created node and notify when reloadCanvas fails", async () => {
     const notices: string[] = [];
     installBackend({
-      "Projects.CreateCanvasNode": () => ({ node: { id: "node-added" } }),
+      "Projects.CreateCanvasNodeAuto": () => ({ node: { id: "node-added" } }),
       "Projects.CreateCanvasNodeFromMediaFile": () => ({ node: { id: "node-media" } }),
       "Projects.CreateCanvasNodeFromLibraryItem": () => ({ node: { id: "node-lib" } }),
     });

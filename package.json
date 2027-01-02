@@ -5,7 +5,8 @@
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
     "dev": "mygo dev",
-    "build": "mygo build",
+    "build": "bun scripts/build.mjs",
+    "cli": "bun scripts/dev-cli.mjs",
     "generate": "mygo generate",
     "dev:web": "vite",
     "build:web": "tsc --noEmit && vite build",
@@ -26,7 +27,7 @@
     "check:i18n": "bun scripts/check-i18n.mjs",
     "check:tests": "bun scripts/check-test-hygiene.mjs",
     "check:styles": "bun scripts/check-style-gates.mjs",
-    "check:arch": "bun scripts/check-arch-gates.mjs && CGO_ENABLED=0 go test ./internal/platform -run 'Test(ModuleDependencies|ModuleDependencyRules|NoCGO|DomainPackageDocGo|ModuleReadmeSymbols|WireStructJSONTags)'",
+    "check:arch": "bun scripts/check-arch-gates.mjs && CGO_ENABLED=0 go test ./internal/platform -run 'Test(ModuleDependencies|ModuleDependencyRules|NoCGO|NoTransitiveMyGo|DomainPackageDocGo|ModuleReadmeSymbols|WireStructJSONTags)'",
     "check:dead": "knip --no-progress",
     "check:ipc": "bun scripts/check-ipc-usage.mjs",
     "check:go:dead": "bun scripts/check-go-deadcode.mjs",

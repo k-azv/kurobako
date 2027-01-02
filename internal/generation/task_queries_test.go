@@ -597,3 +597,114 @@ func TestSnapshotConsistentAndDoesNotBlockWrites(t *testing.T) {
 	close(stop)
 	noErr(t, <-writerErr)
 }
+
+func TestListTasksPaginationFiltersAndQueryPlan(t *testing.T) {
+	t.Parallel()
+	fixture := newMediaTestFixture(t, nil)
+	snap := `{"version":1,"provider_id":"` + fixture.provider.ID + `","effective_base_url":"` + fixture.baseURL + `","model_id":"` + fixture.modelID + `","binding":"` + generation.ModelBinding("mock", fixture.modelID).String() + `","node_kind":"image","input_mode":"text-to-image"}`
+	insert := func(id, projectID, nodeID, batchID string, batchIndex int, status string, createdAt, hiddenAt int64) {
+		t.Helper()
+		mustExec(t, fixture.store, sqlite.Statement{
+			SQL: `INSERT INTO generation_tasks(
+				id,project_id,node_id,node_kind,target_kind,driver_kind,batch_id,batch_index,
+				status,provider_id,model_id,input_mode,execution_snapshot_json,submit_evidence,
+				created_at,updated_at,finished_at,hidden_at
+			) VALUES(?,?,?,'image','node','cloud',?,?,?,?,?, 'text-to-image', ?, 'accepted', ?, ?, ?, ?)`,
+			Args: []any{
+				id, projectID, nodeID, batchID, batchIndex, status, fixture.provider.ID, fixture.modelID, snap,
+				createdAt, createdAt, createdAt, hiddenAt,
+			},
+		})
+	}
+	insert("t-1", "p1", "n1", "b1", 0, "succeeded", 100, 999)
+	insert("t-2", "p1", "n1", "b1", 1, "failed", 100, 999)
+	insert("t-3", "p1", "n2", "", 0, "queued", 200, 0)
+	insert("t-4", "p2", "n3", "", 0, "succeeded", 300, 888)
+
+	// 1. Unfiltered flat pagination ordered by created_at DESC, id DESC, unaffected by hidden_at.
+	page1, err := fixture.service.ListTasks(fixture.ctx, generation.TaskListFilter{Limit: 2, Offset: 0})
+	noErr(t, err)
+	if page1.Total != 4 || page1.Limit != 2 || page1.Offset != 0 || !page1.HasMore {
+		t.Fatalf("page1 meta = %+v", page1)
+	}
+	if len(page1.Items) != 2 || page1.Items[0].ID != "t-4" || page1.Items[1].ID != "t-3" {
+		t.Fatalf("page1 items = %+v, want [t-4, t-3]", page1.Items)
+	}
+	page2, err := fixture.service.ListTasks(fixture.ctx, generation.TaskListFilter{Limit: 2, Offset: 2})
+	noErr(t, err)
+	if page2.Total != 4 || page2.HasMore || len(page2.Items) != 2 || page2.Items[0].ID != "t-2" || page2.Items[1].ID != "t-1" {
+		t.Fatalf("page2 = %+v, want [t-2, t-1]", page2)
+	}
+
+	// 2. Project, node, and status filters compute true filtered total.
+	byProj, err := fixture.service.ListTasks(fixture.ctx, generation.TaskListFilter{ProjectID: "p1", Limit: 1, Offset: 0})
+	noErr(t, err)
+	if byProj.Total != 3 || !byProj.HasMore || len(byProj.Items) != 1 || byProj.Items[0].ID != "t-3" {
+		t.Fatalf("byProj = %+v", byProj)
+	}
+	byNode, err := fixture.service.ListTasks(fixture.ctx, generation.TaskListFilter{NodeID: "n1", Status: "failed", Limit: 10})
+	noErr(t, err)
+	if byNode.Total != 1 || byNode.HasMore || len(byNode.Items) != 1 || byNode.Items[0].ID != "t-2" {
+		t.Fatalf("byNode = %+v", byNode)
+	}
+
+	// 3. GetTaskStates returns NextPollAt for stall detection.
+	states, err := fixture.service.GetTaskStates(fixture.ctx, []string{"t-3", "t-1"})
+	noErr(t, err)
+	if len(states) != 2 || states[0].ID != "t-3" || states[1].ID != "t-1" {
+		t.Fatalf("GetTaskStates = %+v", states)
+	}
+
+	// 4. EXPLAIN QUERY PLAN verifies index usage (zero full-table SCAN) for ListTasks and COUNT(*) queries.
+	for _, tc := range []struct {
+		name      string
+		filter    generation.TaskListFilter
+		wantIndex string
+	}{
+		{"unfiltered", generation.TaskListFilter{Limit: 20}, "generation_tasks_created"},
+		{"project", generation.TaskListFilter{ProjectID: "p1", Limit: 20}, "generation_tasks_project_created"},
+		{"node", generation.TaskListFilter{NodeID: "n1", Limit: 20}, "generation_tasks_node_created"},
+		{"status", generation.TaskListFilter{Status: "succeeded", Limit: 20}, "generation_tasks_status_created"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			query, args := generation.BuildListTasksQueryForTest(tc.filter)
+			rows := mustQuery(t, fixture.store, "EXPLAIN QUERY PLAN "+query, args...).Values
+			var lines []string
+			for _, row := range rows {
+				lines = append(lines, fmt.Sprint(row[3]))
+			}
+			plan := strings.Join(lines, "\n")
+			for _, line := range lines {
+				if (strings.Contains(line, "SCAN t") || strings.Contains(line, "SCAN generation_tasks")) && !strings.Contains(line, "USING INDEX "+tc.wantIndex) {
+					t.Fatalf("[%s] unexpected full table scan:\n%s", tc.name, plan)
+				}
+				if strings.Contains(line, "USE TEMP B-TREE") {
+					t.Fatalf("[%s] unexpected temp B-tree sort:\n%s", tc.name, plan)
+				}
+			}
+			if !strings.Contains(plan, tc.wantIndex) {
+				t.Fatalf("[%s] expected index %s in plan:\n%s", tc.name, tc.wantIndex, plan)
+			}
+
+			countQuery, countArgs := generation.BuildListTasksCountQueryForTest(tc.filter)
+			countRows := mustQuery(t, fixture.store, "EXPLAIN QUERY PLAN "+countQuery, countArgs...).Values
+			var countLines []string
+			for _, row := range countRows {
+				countLines = append(countLines, fmt.Sprint(row[3]))
+			}
+			countPlan := strings.Join(countLines, "\n")
+			for _, line := range countLines {
+				if (strings.Contains(line, "SCAN t") || strings.Contains(line, "SCAN generation_tasks")) && !strings.Contains(line, "USING COVERING INDEX ") && !strings.Contains(line, "USING INDEX ") {
+					t.Fatalf("[%s] COUNT(*) unexpected full table scan:\n%s", tc.name, countPlan)
+				}
+			}
+			if tc.filter.ProjectID != "" || tc.filter.NodeID != "" || tc.filter.Status != "" {
+				if !strings.Contains(countPlan, "USING COVERING INDEX ") && !strings.Contains(countPlan, "USING INDEX ") {
+					t.Fatalf("[%s] COUNT(*) did not use an index:\n%s", tc.name, countPlan)
+				}
+			} else if !strings.Contains(countPlan, "USING COVERING INDEX ") {
+				t.Fatalf("[%s] unfiltered COUNT(*) did not use a covering index:\n%s", tc.name, countPlan)
+			}
+		})
+	}
+}

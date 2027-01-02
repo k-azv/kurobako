@@ -10,7 +10,36 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind string, positionX, positionY float64) (value CanvasNode, err error) {
+func (service *Service) fixedPosResolver(positionX, positionY float64) func(context.Context, node.Node) (float64, float64, error) {
+	return func(context.Context, node.Node) (float64, float64, error) {
+		return positionX, positionY, nil
+	}
+}
+
+func (service *Service) autoPosResolver(projectID, nearNodeID string) func(context.Context, node.Node) (float64, float64, error) {
+	return func(ctx context.Context, nodeRecord node.Node) (float64, float64, error) {
+		var blobWidth, blobHeight int
+		if nodeRecord.Media != nil {
+			blobWidth = nodeRecord.Media.Width
+			blobHeight = nodeRecord.Media.Height
+		}
+		return service.ResolveAutoNodePositionLocked(ctx, projectID, nearNodeID, nodeRecord.Type, blobWidth, blobHeight)
+	}
+}
+
+func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind string, positionX, positionY float64) (CanvasNode, error) {
+	return service.createCanvasNode(ctx, projectID, kind, service.fixedPosResolver(positionX, positionY))
+}
+
+func (service *Service) CreateCanvasNodeAuto(ctx context.Context, projectID, kind, nearNodeID string) (CanvasNode, error) {
+	return service.createCanvasNode(ctx, projectID, kind, service.autoPosResolver(projectID, nearNodeID))
+}
+
+func (service *Service) createCanvasNode(
+	ctx context.Context,
+	projectID, kind string,
+	resolvePosition func(context.Context, node.Node) (float64, float64, error),
+) (value CanvasNode, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
 			return operationErr
@@ -23,6 +52,10 @@ func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind st
 		if operationErr != nil {
 			return operationErr
 		}
+		positionX, positionY, operationErr := resolvePosition(ctx, nodeRecord)
+		if operationErr != nil {
+			return operationErr
+		}
 		width, height := defaultCanvasNodeDimensions(nodeRecord.Type)
 		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: width, Height: height, ZIndex: zIndex}
 		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value),
@@ -36,7 +69,15 @@ func (service *Service) CreateCanvasNode(ctx context.Context, projectID, kind st
 	return
 }
 
-func (service *Service) CreateCanvasNodeFromAsset(ctx context.Context, projectID, assetID string, positionX, positionY float64) (value CanvasNode, err error) {
+func (service *Service) CreateCanvasNodeFromAsset(ctx context.Context, projectID, assetID string, positionX, positionY float64) (CanvasNode, error) {
+	return service.createCanvasNodeFromAsset(ctx, projectID, assetID, service.fixedPosResolver(positionX, positionY))
+}
+
+func (service *Service) CreateCanvasNodeFromAssetAuto(ctx context.Context, projectID, assetID, nearNodeID string) (CanvasNode, error) {
+	return service.createCanvasNodeFromAsset(ctx, projectID, assetID, service.autoPosResolver(projectID, nearNodeID))
+}
+
+func (service *Service) createCanvasNodeFromAsset(ctx context.Context, projectID, assetID string, resolvePosition func(context.Context, node.Node) (float64, float64, error)) (value CanvasNode, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
 			return operationErr
@@ -49,6 +90,10 @@ func (service *Service) CreateCanvasNodeFromAsset(ctx context.Context, projectID
 		if operationErr != nil {
 			return operationErr
 		}
+		positionX, positionY, operationErr := resolvePosition(ctx, nodeRecord)
+		if operationErr != nil {
+			return operationErr
+		}
 		width, height := defaultCanvasNodeDimensions(nodeRecord.Type)
 		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: width, Height: height, ZIndex: zIndex}
 		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value),
@@ -62,7 +107,15 @@ func (service *Service) CreateCanvasNodeFromAsset(ctx context.Context, projectID
 	return
 }
 
-func (service *Service) CreateCanvasNodeFromLibraryItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (value CanvasNode, err error) {
+func (service *Service) CreateCanvasNodeFromLibraryItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (CanvasNode, error) {
+	return service.createCanvasNodeFromLibraryItem(ctx, projectID, itemID, service.fixedPosResolver(positionX, positionY))
+}
+
+func (service *Service) CreateCanvasNodeFromLibraryItemAuto(ctx context.Context, projectID, itemID, nearNodeID string) (CanvasNode, error) {
+	return service.createCanvasNodeFromLibraryItem(ctx, projectID, itemID, service.autoPosResolver(projectID, nearNodeID))
+}
+
+func (service *Service) createCanvasNodeFromLibraryItem(ctx context.Context, projectID, itemID string, resolvePosition func(context.Context, node.Node) (float64, float64, error)) (value CanvasNode, err error) {
 	assetCreated := false
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
@@ -75,6 +128,10 @@ func (service *Service) CreateCanvasNodeFromLibraryItem(ctx context.Context, pro
 		var statements []sqlite.Statement
 		var nodeRecord node.Node
 		nodeRecord, statements, _, assetCreated, operationErr = service.nodes.PrepareNodeFromLibraryItemStatements(ctx, projectID, itemID)
+		if operationErr != nil {
+			return operationErr
+		}
+		positionX, positionY, operationErr := resolvePosition(ctx, nodeRecord)
 		if operationErr != nil {
 			return operationErr
 		}
@@ -94,7 +151,15 @@ func (service *Service) CreateCanvasNodeFromLibraryItem(ctx context.Context, pro
 	return
 }
 
-func (service *Service) CreateCanvasNodeFromLibraryTextItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (value CanvasNode, err error) {
+func (service *Service) CreateCanvasNodeFromLibraryTextItem(ctx context.Context, projectID, itemID string, positionX, positionY float64) (CanvasNode, error) {
+	return service.createCanvasNodeFromLibraryTextItem(ctx, projectID, itemID, service.fixedPosResolver(positionX, positionY))
+}
+
+func (service *Service) CreateCanvasNodeFromLibraryTextItemAuto(ctx context.Context, projectID, itemID, nearNodeID string) (CanvasNode, error) {
+	return service.createCanvasNodeFromLibraryTextItem(ctx, projectID, itemID, service.autoPosResolver(projectID, nearNodeID))
+}
+
+func (service *Service) createCanvasNodeFromLibraryTextItem(ctx context.Context, projectID, itemID string, resolvePosition func(context.Context, node.Node) (float64, float64, error)) (value CanvasNode, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
 			return operationErr
@@ -110,6 +175,10 @@ func (service *Service) CreateCanvasNodeFromLibraryTextItem(ctx context.Context,
 		if assetID == "" {
 			return platform.NewAppError("library_text_node_missing_asset", nil)
 		}
+		positionX, positionY, operationErr := resolvePosition(ctx, nodeRecord)
+		if operationErr != nil {
+			return operationErr
+		}
 		width, height := defaultCanvasNodeDimensions(nodeRecord.Type)
 		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: width, Height: height, ZIndex: zIndex}
 		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value),
@@ -124,7 +193,15 @@ func (service *Service) CreateCanvasNodeFromLibraryTextItem(ctx context.Context,
 	return
 }
 
-func (service *Service) CreateCanvasNodeWithText(ctx context.Context, projectID, textBody string, positionX, positionY float64) (value CanvasNode, err error) {
+func (service *Service) CreateCanvasNodeWithText(ctx context.Context, projectID, textBody string, positionX, positionY float64) (CanvasNode, error) {
+	return service.createCanvasNodeWithText(ctx, projectID, textBody, service.fixedPosResolver(positionX, positionY))
+}
+
+func (service *Service) CreateCanvasNodeWithTextAuto(ctx context.Context, projectID, textBody, nearNodeID string) (CanvasNode, error) {
+	return service.createCanvasNodeWithText(ctx, projectID, textBody, service.autoPosResolver(projectID, nearNodeID))
+}
+
+func (service *Service) createCanvasNodeWithText(ctx context.Context, projectID, textBody string, resolvePosition func(context.Context, node.Node) (float64, float64, error)) (value CanvasNode, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
 			return operationErr
@@ -134,6 +211,10 @@ func (service *Service) CreateCanvasNodeWithText(ctx context.Context, projectID,
 			return operationErr
 		}
 		nodeRecord, statements, _, operationErr := service.nodes.PrepareNodeWithTextStatements(ctx, projectID, textBody)
+		if operationErr != nil {
+			return operationErr
+		}
+		positionX, positionY, operationErr := resolvePosition(ctx, nodeRecord)
 		if operationErr != nil {
 			return operationErr
 		}
@@ -159,7 +240,15 @@ func (service *Service) CreateCanvasNodeFromMediaFile(ctx context.Context, proje
 	if err != nil {
 		return CanvasNode{}, err
 	}
-	return service.createCanvasNodeFromPreparedMedia(ctx, projectID, prepared, positionX, positionY)
+	return service.createCanvasNodeFromPreparedMedia(ctx, projectID, prepared, service.fixedPosResolver(positionX, positionY))
+}
+
+func (service *Service) CreateCanvasNodeFromMediaFileAuto(ctx context.Context, projectID, sourcePath, nearNodeID string) (CanvasNode, error) {
+	prepared, err := service.nodes.PrepareMediaFromFile(ctx, projectID, sourcePath)
+	if err != nil {
+		return CanvasNode{}, err
+	}
+	return service.createCanvasNodeFromPreparedMedia(ctx, projectID, prepared, service.autoPosResolver(projectID, nearNodeID))
 }
 
 func (service *Service) CreateCanvasNodeFromMediaReader(ctx context.Context, projectID, fileName, declaredMIME string, source io.Reader, positionX, positionY float64) (CanvasNode, error) {
@@ -170,10 +259,15 @@ func (service *Service) CreateCanvasNodeFromMediaReader(ctx context.Context, pro
 	if err != nil {
 		return CanvasNode{}, err
 	}
-	return service.createCanvasNodeFromPreparedMedia(ctx, projectID, prepared, positionX, positionY)
+	return service.createCanvasNodeFromPreparedMedia(ctx, projectID, prepared, service.fixedPosResolver(positionX, positionY))
 }
 
-func (service *Service) createCanvasNodeFromPreparedMedia(ctx context.Context, projectID string, prepared *node.PreparedNodeMedia, positionX, positionY float64) (value CanvasNode, err error) {
+func (service *Service) createCanvasNodeFromPreparedMedia(
+	ctx context.Context,
+	projectID string,
+	prepared *node.PreparedNodeMedia,
+	resolvePosition func(context.Context, node.Node) (float64, float64, error),
+) (value CanvasNode, err error) {
 	defer prepared.Release()
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
@@ -184,6 +278,10 @@ func (service *Service) createCanvasNodeFromPreparedMedia(ctx context.Context, p
 			return operationErr
 		}
 		nodeRecord, statements, operationErr := service.nodes.PrepareNodeFromPreparedMediaStatements(ctx, projectID, prepared)
+		if operationErr != nil {
+			return operationErr
+		}
+		positionX, positionY, operationErr := resolvePosition(ctx, nodeRecord)
 		if operationErr != nil {
 			return operationErr
 		}
@@ -205,10 +303,18 @@ func (service *Service) createCanvasNodeFromPreparedMedia(ctx context.Context, p
 	return value, nil
 }
 
-func (service *Service) CreateCanvasNodeFromSavedPrompt(ctx context.Context, projectID, savedPromptID string, positionX, positionY float64) (value CanvasNode, err error) {
+func (service *Service) CreateCanvasNodeFromSavedPrompt(ctx context.Context, projectID, savedPromptID string, positionX, positionY float64) (CanvasNode, error) {
 	if err := validateCanvasPosition(positionX, positionY); err != nil {
 		return CanvasNode{}, err
 	}
+	return service.createCanvasNodeFromSavedPrompt(ctx, projectID, savedPromptID, service.fixedPosResolver(positionX, positionY))
+}
+
+func (service *Service) CreateCanvasNodeFromSavedPromptAuto(ctx context.Context, projectID, savedPromptID, nearNodeID string) (CanvasNode, error) {
+	return service.createCanvasNodeFromSavedPrompt(ctx, projectID, savedPromptID, service.autoPosResolver(projectID, nearNodeID))
+}
+
+func (service *Service) createCanvasNodeFromSavedPrompt(ctx context.Context, projectID, savedPromptID string, resolvePosition func(context.Context, node.Node) (float64, float64, error)) (value CanvasNode, err error) {
 	var createdAssetIDs []string
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
@@ -223,6 +329,10 @@ func (service *Service) CreateCanvasNodeFromSavedPrompt(ctx context.Context, pro
 			return operationErr
 		}
 		createdAssetIDs = assetIDs
+		positionX, positionY, operationErr := resolvePosition(ctx, nodeRecord)
+		if operationErr != nil {
+			return operationErr
+		}
 		width, height := defaultCanvasNodeDimensions(nodeRecord.Type)
 		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: width, Height: height, ZIndex: zIndex}
 		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value),
@@ -254,10 +364,25 @@ func (service *Service) CreateCanvasNodeFromVersion(
 	ctx context.Context,
 	projectID, sourceNodeID, versionID string,
 	positionX, positionY float64,
-) (result CreateCanvasNodeFromVersionResult, err error) {
+) (CreateCanvasNodeFromVersionResult, error) {
 	if err := validateCanvasPosition(positionX, positionY); err != nil {
 		return CreateCanvasNodeFromVersionResult{}, err
 	}
+	return service.createCanvasNodeFromVersion(ctx, projectID, sourceNodeID, versionID, service.fixedPosResolver(positionX, positionY))
+}
+
+func (service *Service) CreateCanvasNodeFromVersionAuto(
+	ctx context.Context,
+	projectID, sourceNodeID, versionID, nearNodeID string,
+) (CreateCanvasNodeFromVersionResult, error) {
+	return service.createCanvasNodeFromVersion(ctx, projectID, sourceNodeID, versionID, service.autoPosResolver(projectID, nearNodeID))
+}
+
+func (service *Service) createCanvasNodeFromVersion(
+	ctx context.Context,
+	projectID, sourceNodeID, versionID string,
+	resolvePosition func(context.Context, node.Node) (float64, float64, error),
+) (result CreateCanvasNodeFromVersionResult, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
 			return operationErr
@@ -267,6 +392,10 @@ func (service *Service) CreateCanvasNodeFromVersion(
 			return operationErr
 		}
 		prepared, operationErr := service.nodes.PrepareNodeFromVersionStatements(ctx, projectID, sourceNodeID, versionID)
+		if operationErr != nil {
+			return operationErr
+		}
+		positionX, positionY, operationErr := resolvePosition(ctx, prepared.Node)
 		if operationErr != nil {
 			return operationErr
 		}
@@ -309,10 +438,28 @@ func (service *Service) CreateCanvasNodeWithReferences(
 	projectID, kind string,
 	positionX, positionY float64,
 	sourceNodeIDs []string,
-) (result CreateCanvasNodeWithReferencesResult, err error) {
+) (CreateCanvasNodeWithReferencesResult, error) {
 	if err := validateCanvasPosition(positionX, positionY); err != nil {
 		return CreateCanvasNodeWithReferencesResult{}, err
 	}
+	return service.createCanvasNodeWithReferences(ctx, projectID, kind, sourceNodeIDs, service.fixedPosResolver(positionX, positionY))
+}
+
+func (service *Service) CreateCanvasNodeWithReferencesAuto(
+	ctx context.Context,
+	projectID, kind string,
+	sourceNodeIDs []string,
+	nearNodeID string,
+) (CreateCanvasNodeWithReferencesResult, error) {
+	return service.createCanvasNodeWithReferences(ctx, projectID, kind, sourceNodeIDs, service.autoPosResolver(projectID, nearNodeID))
+}
+
+func (service *Service) createCanvasNodeWithReferences(
+	ctx context.Context,
+	projectID, kind string,
+	sourceNodeIDs []string,
+	resolvePosition func(context.Context, node.Node) (float64, float64, error),
+) (result CreateCanvasNodeWithReferencesResult, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if _, operationErr := service.getProjectRow(ctx, projectID); operationErr != nil {
 			return operationErr
@@ -322,6 +469,10 @@ func (service *Service) CreateCanvasNodeWithReferences(
 			return operationErr
 		}
 		prepared, operationErr := service.nodes.PrepareNewNodeWithReferencesStatements(ctx, projectID, kind, sourceNodeIDs)
+		if operationErr != nil {
+			return operationErr
+		}
+		positionX, positionY, operationErr := resolvePosition(ctx, prepared.Node)
 		if operationErr != nil {
 			return operationErr
 		}
@@ -357,7 +508,7 @@ type CreateDerivedImageNodeResult struct {
 func (service *Service) commitDerivedImageNode(
 	ctx context.Context,
 	projectID string,
-	positionX, positionY float64,
+	resolvePosition func(context.Context, node.Node) (float64, float64, error),
 	commitMedia func(),
 	prepareNode func(context.Context) (node.PreparedDerivedImageNode, error),
 ) (CreateDerivedImageNodeResult, error) {
@@ -371,6 +522,10 @@ func (service *Service) commitDerivedImageNode(
 			return operationErr
 		}
 		preparedNode, operationErr := prepareNode(ctx)
+		if operationErr != nil {
+			return operationErr
+		}
+		positionX, positionY, operationErr := resolvePosition(ctx, preparedNode.Node)
 		if operationErr != nil {
 			return operationErr
 		}
@@ -428,7 +583,7 @@ func (service *Service) CreateDerivedImageNodeFromReader(
 	defer prepared.Release()
 
 	return service.commitDerivedImageNode(
-		ctx, projectID, positionX, positionY, prepared.Commit,
+		ctx, projectID, service.fixedPosResolver(positionX, positionY), prepared.Commit,
 		func(ctx context.Context) (node.PreparedDerivedImageNode, error) {
 			return service.nodes.PrepareDerivedImageNodeStatements(
 				ctx, projectID, sourceNodeID, sourceAssetID, prepared, operation, paramsJSON,
@@ -476,7 +631,57 @@ func (service *Service) ExtractVideoFrameNode(
 	defer prepared.Release()
 
 	return service.commitDerivedImageNode(
-		ctx, req.ProjectID, req.PositionX, req.PositionY, prepared.Commit,
+		ctx, req.ProjectID, service.fixedPosResolver(req.PositionX, req.PositionY), prepared.Commit,
+		func(ctx context.Context) (node.PreparedDerivedImageNode, error) {
+			return service.nodes.PrepareVideoFrameNodeStatements(
+				ctx, req.ProjectID, req.SourceNodeID, req.SourceAssetID, prepared,
+			)
+		},
+	)
+}
+
+// ExtractVideoFrameNodeAuto 在写锁外同步抽取单帧，并在写锁内复用右侧无重叠避让算法原子落盘新图片节点
+func (service *Service) ExtractVideoFrameNodeAuto(
+	ctx context.Context,
+	req ExtractVideoFrameNodeRequest,
+) (CreateDerivedImageNodeResult, error) {
+	if req.ProjectID == "" {
+		return CreateDerivedImageNodeResult{}, platform.NewAppError("project_id_required", nil)
+	}
+	if req.SourceNodeID == "" {
+		return CreateDerivedImageNodeResult{}, platform.NewAppError("source_node_id_required", nil)
+	}
+	if req.SourceAssetID == "" {
+		return CreateDerivedImageNodeResult{}, platform.NewAppError("asset_id_required", nil)
+	}
+	if _, err := service.getProjectRow(ctx, req.ProjectID); err != nil {
+		return CreateDerivedImageNodeResult{}, err
+	}
+	prepared, err := service.nodes.PrepareVideoFrameMedia(
+		ctx, req.ProjectID, req.SourceNodeID, req.SourceAssetID, req.Mode, req.TimestampMS,
+	)
+	if err != nil {
+		return CreateDerivedImageNodeResult{}, err
+	}
+	defer prepared.Release()
+
+	return service.commitDerivedImageNode(
+		ctx, req.ProjectID,
+		func(ctx context.Context, created node.Node) (float64, float64, error) {
+			var blobWidth, blobHeight int
+			if created.Media != nil {
+				blobWidth = created.Media.Width
+				blobHeight = created.Media.Height
+			}
+			sourceBounds, _, err := service.ResolveDerivedSourceBounds(ctx, req.ProjectID, req.SourceNodeID)
+			if err != nil {
+				return 0, 0, err
+			}
+			return service.resolveRightSideDerivedPlacementLocked(
+				ctx, req.ProjectID, req.SourceNodeID, created.Type, blobWidth, blobHeight, sourceBounds,
+			)
+		},
+		prepared.Commit,
 		func(ctx context.Context) (node.PreparedDerivedImageNode, error) {
 			return service.nodes.PrepareVideoFrameNodeStatements(
 				ctx, req.ProjectID, req.SourceNodeID, req.SourceAssetID, prepared,

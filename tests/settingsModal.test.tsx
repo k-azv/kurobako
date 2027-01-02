@@ -48,6 +48,9 @@ function createLocaleController(
     if (method === "App.GetLocaleSettings") {
       return Promise.resolve(structuredClone(state));
     }
+    if (method === "App.GetCLIToolStatus") {
+      return Promise.resolve({ installed: false, disabled: true, disabled_reason: "dev" });
+    }
     if (method === "Generation.GetProvidersState") {
       return Promise.resolve({ status: "ready", providers: [] });
     }
@@ -414,6 +417,9 @@ describe("general settings language preference", () => {
               return staleGate.promise;
             }
             return structuredClone(state);
+          }
+          if (method === "App.GetCLIToolStatus") {
+            return { installed: false, disabled: true, disabled_reason: "dev" };
           }
           if (method === "App.SetLocale") {
             const tag = String(args[0] ?? "");

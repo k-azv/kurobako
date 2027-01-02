@@ -634,4 +634,63 @@ func TestTextReasoningOnlyFailsWithoutOverwriting(t *testing.T) {
 	}
 }
 
+type recordingOverwriteCoordinator struct {
+	lockCalls   int
+	recordCalls int
+}
+
+func (c *recordingOverwriteCoordinator) WithProjectExecLock(_ string, fn func(func(generation.TextOverwriteSnapshot)) error) error {
+	c.lockCalls++
+	return fn(func(generation.TextOverwriteSnapshot) {
+		c.recordCalls++
+	})
+}
+
+func TestSubmitNodeTasksSkipUndoSerializesWithoutRecordingOverwrite(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fl := w.(http.Flusher)
+		writeSSEFrame(w, fl, "", map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "新正文"}}}})
+		writeSSEFrame(w, fl, "", map[string]any{"choices": []any{map[string]any{"delta": map[string]string{}, "finish_reason": "stop"}}})
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+		fl.Flush()
+	}))
+	t.Cleanup(srv.Close)
+
+	f, p := newTextFixture(t, srv.URL, generation.ProtocolOpenAIChat, "skip-undo", false)
+	coord := &recordingOverwriteCoordinator{}
+	f.catalog.AttachTextOverwriteCoordinator(coord)
+
+	// 1. CLI-originated SkipUndo=true: still acquires WithProjectExecLock, never calls recordOverwrite.
+	cliNode, _ := f.nodes.CreateNodeForTest(f.ctx, "project", "text")
+	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, cliNode.ID, "原正文")
+	saveTextConfigFor(t, f, cliNode.ID, p.ID, "skip-undo")
+	tasks, err := f.nodes.SubmitNodeTasks(f.ctx, cliNode.ID, node.SubmitNodeOptions{SkipUndo: true})
+	if err != nil || len(tasks) != 1 {
+		t.Fatalf("SubmitNodeTasks(SkipUndo) = (%#v, %v)", tasks, err)
+	}
+	waitForTask(t, f.catalog, tasks[0].ID, func(s generation.TaskSummary) bool {
+		return s.Status == generation.TaskStatusSucceeded
+	})
+	if coord.lockCalls != 1 || coord.recordCalls != 0 {
+		t.Fatalf("after SkipUndo task: lockCalls=%d recordCalls=%d, want (1, 0)", coord.lockCalls, coord.recordCalls)
+	}
+
+	// 2. Desktop SubmitNodeTask (SkipUndo=false): both locks and records overwrite undo.
+	deskNode, _ := f.nodes.CreateNodeForTest(f.ctx, "project", "text")
+	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, deskNode.ID, "原正文")
+	saveTextConfigFor(t, f, deskNode.ID, p.ID, "skip-undo")
+	task, err := f.nodes.SubmitNodeTask(f.ctx, deskNode.ID)
+	if err != nil {
+		t.Fatalf("SubmitNodeTask: %v", err)
+	}
+	waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
+		return s.Status == generation.TaskStatusSucceeded
+	})
+	if coord.lockCalls != 2 || coord.recordCalls != 1 {
+		t.Fatalf("after desktop task: lockCalls=%d recordCalls=%d, want (2, 1)", coord.lockCalls, coord.recordCalls)
+	}
+}
+
 func boolPtr(value bool) *bool { return &value }

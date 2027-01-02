@@ -76,13 +76,14 @@ func TestGenerationMigrationSchemaAndConstraints(t *testing.T) {
 		"generation_task_inputs", "generation_task_inputs_input_asset",
 		"generation_tasks_node_nonterminal", "generation_tasks_control_poll_due",
 		"generation_tasks_archiving_remote", "generation_tasks_output_asset",
-		"generation_tasks_project_status", "generation_tasks_project_created",
+		"generation_tasks_project_status", "generation_tasks_project_created", "generation_tasks_created",
+		"generation_tasks_node_created", "generation_tasks_status_created",
 		"generation_tasks_project_finished", "generation_tasks_project_active",
 		"generation_tasks_project_node_created", "generation_tasks_project_derived_failed",
 		"generation_tasks_node_status", "generation_tasks_batch", "generation_tasks_provider_status",
 		"generation_versions_task",
 	}
-	if objs := mustQuery(t, store, `SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN ('generation_task_inputs','generation_task_inputs_input_asset','generation_tasks_node_nonterminal','generation_tasks_control_poll_due','generation_tasks_archiving_remote','generation_tasks_output_asset','generation_tasks_project_status','generation_tasks_project_created','generation_tasks_project_finished','generation_tasks_project_active','generation_tasks_project_node_created','generation_tasks_project_derived_failed','generation_tasks_node_status','generation_tasks_batch','generation_tasks_provider_status','generation_versions_task')`); len(objs.Values) != len(wantObjects) {
+	if objs := mustQuery(t, store, `SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN ('generation_task_inputs','generation_task_inputs_input_asset','generation_tasks_node_nonterminal','generation_tasks_control_poll_due','generation_tasks_archiving_remote','generation_tasks_output_asset','generation_tasks_project_status','generation_tasks_project_created','generation_tasks_created','generation_tasks_node_created','generation_tasks_status_created','generation_tasks_project_finished','generation_tasks_project_active','generation_tasks_project_node_created','generation_tasks_project_derived_failed','generation_tasks_node_status','generation_tasks_batch','generation_tasks_provider_status','generation_versions_task')`); len(objs.Values) != len(wantObjects) {
 		t.Fatalf("schema objects = %#v, want %d", objs.Values, len(wantObjects))
 	}
 	if removedObjs := mustQuery(t, store, `SELECT name FROM sqlite_master WHERE name IN ('generation_task_candidates','generation_versions_task_candidate')`); len(removedObjs.Values) != 0 {

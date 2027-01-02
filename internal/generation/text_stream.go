@@ -11,9 +11,8 @@ import (
 type TextStreamPhase string
 
 const (
-	TextStreamPhaseStreaming        TextStreamPhase = "streaming"
-	TextStreamPhaseAwaitingDecision TextStreamPhase = "awaiting_decision"
-	TextStreamPhaseClosed           TextStreamPhase = "closed"
+	TextStreamPhaseStreaming TextStreamPhase = "streaming"
+	TextStreamPhaseClosed    TextStreamPhase = "closed"
 )
 
 type TextStreamEvent struct {
@@ -35,7 +34,6 @@ type TextStreamSnapshot struct {
 	Text        string          `json:"text"`
 	Reasoning   string          `json:"reasoning"`
 	StartedAt   int64           `json:"started_at"`
-	FrozenText  string          `json:"frozen_text,omitempty"`
 }
 
 // TextStream 是独立于 resourceChanged 的高频文本流事件频道，不参与全局 revision
@@ -169,8 +167,6 @@ type textStreamSession struct {
 	publishedReasoning strings.Builder
 	pendingText        strings.Builder
 	pendingReasoning   strings.Builder
-	frozenText         string
-	stopFrozen         bool
 	flushScheduled     bool
 	flushStop          chan struct{}
 	flushGen           uint64
@@ -188,15 +184,13 @@ func (session *textStreamSession) stopFlushTimerLocked() {
 	}
 }
 
-// claimStopLocked 在 session.mu 内冻结首次完整正文并阻断后续流发布；写库失败重试沿用同一冻结快照
-func (session *textStreamSession) claimStopLocked() (string, context.CancelFunc) {
-	if !session.stopFrozen {
-		session.frozenText = session.publishedText.String() + session.pendingText.String()
-		session.stopFrozen = true
-	}
+// claimStopLocked 在 session.mu 内阻断后续流发布与迟到终态提交，并返回待取消的流上下文取消函数
+func (session *textStreamSession) claimStopLocked() context.CancelFunc {
 	session.stopClaimed = true
 	session.stopFlushTimerLocked()
-	return session.frozenText, session.streamCancel
+	cancel := session.streamCancel
+	session.streamCancel = nil
+	return cancel
 }
 
 // textStreamAllowsTerminalCommit 在持有 taskMu 时复核内存 phase 门控，拦截 Stop/退出接管后的迟到终态写入
@@ -318,7 +312,6 @@ func (engine *taskEngine) discardTextStream(session *textStreamSession) {
 	session.pendingReasoning.Reset()
 	session.publishedText.Reset()
 	session.pendingText.Reset()
-	session.frozenText = ""
 	cancel = session.streamCancel
 	session.streamCancel = nil
 	session.mu.Unlock()
@@ -354,7 +347,6 @@ func (engine *taskEngine) closeAndDetachTextStream(session *textStreamSession) {
 		session.pendingReasoning.Reset()
 		session.publishedText.Reset()
 		session.pendingText.Reset()
-		session.frozenText = ""
 		engine.textHub.enqueue(event)
 		cancel = session.streamCancel
 		session.streamCancel = nil
@@ -384,31 +376,17 @@ func (engine *taskEngine) attachTextStream(taskID string) TextStreamSnapshot {
 	}
 	session.mu.Lock()
 	defer session.mu.Unlock()
-	switch session.phase {
-	case TextStreamPhaseStreaming:
-		return TextStreamSnapshot{
-			Attached:    true,
-			TaskID:      session.taskID,
-			NodeID:      session.nodeID,
-			Phase:       session.phase,
-			SnapshotSeq: session.publishedSeq,
-			Text:        session.publishedText.String(),
-			Reasoning:   session.publishedReasoning.String(),
-			StartedAt:   session.startedAt,
-		}
-	case TextStreamPhaseAwaitingDecision:
-		return TextStreamSnapshot{
-			Attached:    true,
-			TaskID:      session.taskID,
-			NodeID:      session.nodeID,
-			Phase:       session.phase,
-			SnapshotSeq: session.publishedSeq,
-			Text:        session.publishedText.String(),
-			Reasoning:   "",
-			StartedAt:   session.startedAt,
-			FrozenText:  session.frozenText,
-		}
-	default:
+	if session.phase != TextStreamPhaseStreaming {
 		return inactive
+	}
+	return TextStreamSnapshot{
+		Attached:    true,
+		TaskID:      session.taskID,
+		NodeID:      session.nodeID,
+		Phase:       session.phase,
+		SnapshotSeq: session.publishedSeq,
+		Text:        session.publishedText.String(),
+		Reasoning:   session.publishedReasoning.String(),
+		StartedAt:   session.startedAt,
 	}
 }

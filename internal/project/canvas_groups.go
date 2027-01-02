@@ -27,6 +27,8 @@ var (
 	ErrCanvasGroupNotFound      = platform.NewAppError("canvas_group_not_found", nil)
 	ErrInvalidCanvasGroupColor  = platform.NewAppError("invalid_canvas_group_color", nil)
 	ErrCanvasNodeAlreadyGrouped = platform.NewAppError("canvas_node_already_grouped", nil)
+	ErrCanvasGroupCannotBeEmpty = platform.NewAppError("canvas_group_cannot_be_empty", nil)
+	ErrNodeNotInGroup           = platform.NewAppError("node_not_in_group", nil)
 )
 
 var validCanvasGroupColors = map[string]bool{
@@ -62,6 +64,23 @@ type CreateCanvasGroupResult struct {
 }
 
 type UngroupCanvasGroupResult struct {
+	Group         CanvasGroup `json:"group"`
+	MemberNodeIDs []string    `json:"member_node_ids"`
+	Changed       bool        `json:"changed"`
+}
+
+type UpdateCanvasGroupRequest struct {
+	ProjectID     string   `json:"project_id,omitempty"`
+	GroupID       string   `json:"group_id"`
+	HasName       bool     `json:"has_name,omitempty"`
+	Name          string   `json:"name,omitempty"`
+	HasColor      bool     `json:"has_color,omitempty"`
+	Color         string   `json:"color,omitempty"`
+	AddNodeIDs    []string `json:"add_node_ids,omitempty"`
+	RemoveNodeIDs []string `json:"remove_node_ids,omitempty"`
+}
+
+type UpdateCanvasGroupResult struct {
 	Group         CanvasGroup `json:"group"`
 	MemberNodeIDs []string    `json:"member_node_ids"`
 	Changed       bool        `json:"changed"`
@@ -314,10 +333,25 @@ func (service *Service) loadCanvasNodeGroupsLocked(ctx context.Context, projectI
 	return groups, nil
 }
 
-func (service *Service) CreateCanvasGroup(ctx context.Context, projectID string, nodeIDs []string, defaultNamePrefix string) (result CreateCanvasGroupResult, err error) {
+func (service *Service) CreateCanvasGroup(ctx context.Context, projectID string, nodeIDs []string, defaultNamePrefix string) (CreateCanvasGroupResult, error) {
+	return service.createCanvasGroup(ctx, projectID, nodeIDs, "", "", defaultNamePrefix)
+}
+
+func (service *Service) CreateCanvasGroupWithOptions(ctx context.Context, projectID string, nodeIDs []string, name, color, defaultNamePrefix string) (CreateCanvasGroupResult, error) {
+	return service.createCanvasGroup(ctx, projectID, nodeIDs, name, color, defaultNamePrefix)
+}
+
+func (service *Service) createCanvasGroup(ctx context.Context, projectID string, nodeIDs []string, explicitName, explicitColor, defaultNamePrefix string) (result CreateCanvasGroupResult, err error) {
 	uniqueIDs := uniqueCanvasIDs(nodeIDs)
 	if len(uniqueIDs) == 0 {
 		return CreateCanvasGroupResult{}, platform.NewAppError("node_not_on_canvas", nil)
+	}
+	trimmedName := strings.TrimSpace(explicitName)
+	color := strings.TrimSpace(explicitColor)
+	if color == "" {
+		color = CanvasGroupColorNeutral
+	} else if !IsValidCanvasGroupColor(color) {
+		return CreateCanvasGroupResult{}, ErrInvalidCanvasGroupColor
 	}
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		if _, opErr := service.getProjectRow(ctx, projectID); opErr != nil {
@@ -331,9 +365,9 @@ func (service *Service) CreateCanvasGroup(ctx context.Context, projectID string,
 			return platform.NewAppError("node_not_on_canvas", nil)
 		}
 
-		// 若所选节点恰好完整构成同一既有编组，幂等无操作不写库不发事件
+		// 若所选节点恰好完整构成同一既有编组且未显式覆盖名称/颜色，幂等无操作不写库不发事件
 		sharedOldGroup := previousByNode[uniqueIDs[0]]
-		allSameOldGroup := sharedOldGroup != ""
+		allSameOldGroup := sharedOldGroup != "" && trimmedName == "" && explicitColor == ""
 		oldGroupIDs := make([]string, 0, len(uniqueIDs))
 		for _, id := range uniqueIDs {
 			oldGroupID := previousByNode[id]
@@ -378,9 +412,14 @@ func (service *Service) CreateCanvasGroup(ctx context.Context, projectID string,
 		if opErr != nil {
 			return opErr
 		}
-		name, opErr := service.allocateCanvasGroupNameLocked(ctx, projectID, defaultNamePrefix, "")
-		if opErr != nil {
-			return opErr
+		name := trimmedName
+		nameIsAuto := false
+		if name == "" {
+			name, opErr = service.allocateCanvasGroupNameLocked(ctx, projectID, defaultNamePrefix, "")
+			if opErr != nil {
+				return opErr
+			}
+			nameIsAuto = true
 		}
 		zIndex, opErr := service.nextCanvasGroupZIndex(ctx, projectID)
 		if opErr != nil {
@@ -391,8 +430,8 @@ func (service *Service) CreateCanvasGroup(ctx context.Context, projectID string,
 			ID:         groupID,
 			ProjectID:  projectID,
 			Name:       name,
-			NameIsAuto: true,
-			Color:      CanvasGroupColorNeutral,
+			NameIsAuto: nameIsAuto,
+			Color:      color,
 			ZIndex:     zIndex,
 			CreatedAt:  now,
 			UpdatedAt:  now,
@@ -421,6 +460,206 @@ func (service *Service) CreateCanvasGroup(ctx context.Context, projectID string,
 	})
 	if err != nil {
 		return CreateCanvasGroupResult{}, err
+	}
+	if result.Changed {
+		service.publishCanvas(projectID)
+	}
+	return result, nil
+}
+
+func (service *Service) ResolveCanvasGroupProjectID(ctx context.Context, groupID string) (string, error) {
+	if strings.TrimSpace(groupID) == "" {
+		return "", ErrCanvasGroupNotFound
+	}
+	var projectID string
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		rows, queryErr := service.store.Query(ctx, "SELECT project_id FROM canvas_groups WHERE id=?", groupID)
+		if queryErr != nil {
+			return queryErr
+		}
+		if len(rows.Values) == 0 {
+			return ErrCanvasGroupNotFound
+		}
+		value, parseErr := rowString(rows.Values[0][0])
+		if parseErr != nil {
+			return parseErr
+		}
+		projectID = value
+		return nil
+	})
+	return projectID, err
+}
+
+// UpdateCanvasGroup 在单写锁单事务内原子提交编组改名、改色与增删成员；任一校验失败整事务回滚且不发事件
+func (service *Service) UpdateCanvasGroup(ctx context.Context, req UpdateCanvasGroupRequest) (result UpdateCanvasGroupResult, err error) {
+	groupID := strings.TrimSpace(req.GroupID)
+	if groupID == "" {
+		return UpdateCanvasGroupResult{}, ErrCanvasGroupNotFound
+	}
+	if req.HasColor && !IsValidCanvasGroupColor(req.Color) {
+		return UpdateCanvasGroupResult{}, ErrInvalidCanvasGroupColor
+	}
+	nextName := strings.TrimSpace(req.Name)
+	if req.HasName && nextName == "" {
+		return UpdateCanvasGroupResult{}, ErrInvalidName
+	}
+	addIDs := uniqueCanvasIDs(req.AddNodeIDs)
+	removeIDs := uniqueCanvasIDs(req.RemoveNodeIDs)
+	removeSet := make(map[string]bool, len(removeIDs))
+	for _, id := range removeIDs {
+		removeSet[id] = true
+	}
+	for _, id := range addIDs {
+		if removeSet[id] {
+			return UpdateCanvasGroupResult{}, platform.NewAppError("invalid_args", map[string]string{"node_id": id})
+		}
+	}
+
+	var projectID string
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		var (
+			group CanvasGroup
+			opErr error
+		)
+		if strings.TrimSpace(req.ProjectID) != "" {
+			projectID = strings.TrimSpace(req.ProjectID)
+			group, opErr = service.loadCanvasGroupLocked(ctx, projectID, groupID)
+		} else {
+			rows, queryErr := service.store.Query(ctx,
+				`SELECT `+canvasGroupSelectColumns+` FROM canvas_groups WHERE id=?`,
+				groupID,
+			)
+			if queryErr != nil {
+				return queryErr
+			}
+			if len(rows.Values) == 0 {
+				return ErrCanvasGroupNotFound
+			}
+			group, opErr = canvasGroupFromRow(rows.Values[0])
+			projectID = group.ProjectID
+		}
+		if opErr != nil {
+			return opErr
+		}
+
+		currentRows, opErr := service.store.Query(ctx,
+			`SELECT node_id FROM canvas_nodes WHERE project_id=? AND group_id=? ORDER BY z_index ASC, rowid ASC`,
+			projectID, groupID,
+		)
+		if opErr != nil {
+			return opErr
+		}
+		currentMembers := make([]string, 0, len(currentRows.Values))
+		for _, row := range currentRows.Values {
+			memberID, parseErr := rowString(row[0])
+			if parseErr != nil {
+				return parseErr
+			}
+			currentMembers = append(currentMembers, memberID)
+		}
+
+		affectedIDs := append(slices.Clone(addIDs), removeIDs...)
+		states, opErr := service.loadCanvasNodeStatesLocked(ctx, projectID, affectedIDs)
+		if opErr != nil {
+			return opErr
+		}
+		toAdd := make([]string, 0, len(addIDs))
+		for _, id := range addIDs {
+			state, exists := states[id]
+			if !exists {
+				return platform.NewAppError("node_not_on_canvas", map[string]string{"node_id": id})
+			}
+			if state.groupID == groupID {
+				continue
+			}
+			if state.groupID != "" {
+				return ErrCanvasNodeAlreadyGrouped
+			}
+			toAdd = append(toAdd, id)
+		}
+		toRemove := make([]string, 0, len(removeIDs))
+		for _, id := range removeIDs {
+			state, exists := states[id]
+			if !exists {
+				return platform.NewAppError("node_not_on_canvas", map[string]string{"node_id": id})
+			}
+			if state.groupID != groupID {
+				return ErrNodeNotInGroup
+			}
+			toRemove = append(toRemove, id)
+		}
+
+		finalMembers := make([]string, 0, len(currentMembers)-len(toRemove)+len(toAdd))
+		for _, id := range currentMembers {
+			if !removeSet[id] {
+				finalMembers = append(finalMembers, id)
+			}
+		}
+		finalMembers = append(finalMembers, toAdd...)
+		if len(finalMembers) == 0 {
+			return ErrCanvasGroupCannotBeEmpty
+		}
+
+		nameChanged := req.HasName && (group.Name != nextName || group.NameIsAuto)
+		colorChanged := req.HasColor && group.Color != req.Color
+		metaChanged := nameChanged || colorChanged
+		if !metaChanged && len(toAdd) == 0 && len(toRemove) == 0 {
+			result = UpdateCanvasGroupResult{
+				Group:         group,
+				MemberNodeIDs: finalMembers,
+				Changed:       false,
+			}
+			return nil
+		}
+
+		now := time.Now().UnixMilli()
+		after := group
+		if nameChanged {
+			after.Name = nextName
+			after.NameIsAuto = false
+		}
+		if colorChanged {
+			after.Color = req.Color
+		}
+		after.UpdatedAt = now
+
+		statements := make([]sqlite.Statement, 0, 1+len(toAdd)+len(toRemove)+1)
+		if metaChanged {
+			statements = append(statements, sqlite.Statement{
+				SQL:  "UPDATE canvas_groups SET name=?, name_is_auto=?, color=?, updated_at=? WHERE project_id=? AND id=?",
+				Args: []any{after.Name, after.NameIsAuto, after.Color, now, projectID, groupID},
+			})
+		} else {
+			statements = append(statements, sqlite.Statement{
+				SQL:  "UPDATE canvas_groups SET updated_at=? WHERE project_id=? AND id=?",
+				Args: []any{now, projectID, groupID},
+			})
+		}
+		for _, id := range toAdd {
+			statements = append(statements, sqlite.Statement{
+				SQL:  "UPDATE canvas_nodes SET group_id=? WHERE project_id=? AND node_id=?",
+				Args: []any{groupID, projectID, id},
+			})
+		}
+		for _, id := range toRemove {
+			statements = append(statements, sqlite.Statement{
+				SQL:  "UPDATE canvas_nodes SET group_id=NULL WHERE project_id=? AND node_id=?",
+				Args: []any{projectID, id},
+			})
+		}
+		statements = append(statements, platform.TouchProjectStatement(projectID, now))
+		if _, opErr = service.store.Transaction(ctx, statements); opErr != nil {
+			return opErr
+		}
+		result = UpdateCanvasGroupResult{
+			Group:         after,
+			MemberNodeIDs: finalMembers,
+			Changed:       true,
+		}
+		return nil
+	})
+	if err != nil {
+		return UpdateCanvasGroupResult{}, err
 	}
 	if result.Changed {
 		service.publishCanvas(projectID)

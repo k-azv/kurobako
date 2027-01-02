@@ -854,6 +854,10 @@ describe("Shared derived image coordinator for annotate mode and stale session g
     await act(async () => {
       await pendingUpload;
     });
+    // 等待删除事件触发的 50ms 合批重载先完成，避免阻塞下一轮挂载的 reloadGate
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 65));
+    });
     await flushMicrotasks(2);
     expect(view.queryTestID("canvas-notice")).toBeNull();
 

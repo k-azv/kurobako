@@ -15,6 +15,11 @@ import { makeCanvasNode, makeProject, makeTaskSummary, makeTaskUnit } from "./he
 import { useZhLocale } from "./helpers/zhLocale";
 
 useZhLocale();
+const waitForSyncBatch = async (queue: SerialQueue) => {
+  await new Promise((resolve) => setTimeout(resolve, 65));
+  await queue.waitTail();
+};
+
 function makeCanvasSnapshot(
   projectID: string,
   nodes: Canvas["nodes"],
@@ -466,7 +471,7 @@ describe("canvasStore", () => {
       layout: { node_ids: ["node-1"] },
       revision: 7,
     } as Change);
-    await queue.waitTail();
+    await waitForSyncBatch(queue);
     expect(layoutEvents).toEqual([[["node-1"], 7]]);
     expect(hub.getLastRevision()).toBe(7);
 
@@ -476,7 +481,7 @@ describe("canvasStore", () => {
       kind: "updated",
       revision: 8,
     } as Change);
-    await queue.waitTail();
+    await waitForSyncBatch(queue);
     expect(canvasEvents).toEqual(["canvas:8"]);
 
     // 验证 library / provider / task 映射到统一 queryKeys
@@ -567,7 +572,7 @@ describe("canvasStore", () => {
 
     failLoad = false;
     hubChannel.emit?.({ resource: "project", id: "project-a", kind: "updated", revision: 1 } as Change);
-    await queue.waitTail();
+    await waitForSyncBatch(queue);
     expect(store.getState().readState).toBe("ready");
     expect(nextZ).toBe(5);
     expect([...pruned[0]!]).toEqual(["node-a", "node-b"]);
@@ -581,7 +586,7 @@ describe("canvasStore", () => {
       layout: { node_ids: ["node-a"] },
       revision: 2,
     } as Change);
-    await queue.waitTail();
+    await waitForSyncBatch(queue);
     expect(fetchedPositions).toEqual([["project-a", ["node-a"]]]);
     expect(fetchedCanvas).toEqual([]);
     expect(store.getState().nodes[0]).toMatchObject({
@@ -594,7 +599,7 @@ describe("canvasStore", () => {
     // 节点删除事件清理文本与 UI，并触发画布重读
     nodes.pop();
     hubChannel.emit?.({ resource: "node", id: "node-b", kind: "deleted", revision: 3 } as Change);
-    await queue.waitTail();
+    await waitForSyncBatch(queue);
     expect(invalidated).toContain("node-b");
     expect(deleted).toEqual(["node-b"]);
     expect(discardedText).toContain("node-b");
@@ -604,7 +609,7 @@ describe("canvasStore", () => {
     fetchedCanvas.length = 0;
     sync.dispose();
     hubChannel.emit?.({ resource: "project", id: "project-a", kind: "updated", revision: 4 } as Change);
-    await queue.waitTail();
+    await waitForSyncBatch(queue);
     expect(fetchedCanvas).toEqual([]);
   });
 
@@ -672,7 +677,7 @@ describe("canvasStore", () => {
       layout: { node_ids: ["node-a"] },
       revision: 12,
     } as Change);
-    await queue.waitTail();
+    await waitForSyncBatch(queue);
     expect(store.getState().lastRevision).toBe(10);
     expect(store.getState().nodes.find((node) => node.id === "node-a")?.position).toEqual({ x: 120, y: 120 });
 
@@ -691,7 +696,7 @@ describe("canvasStore", () => {
       layout: { node_ids: ["node-b"] },
       revision: 11,
     } as Change);
-    await queue.waitTail();
+    await waitForSyncBatch(queue);
     expect(fetchedPositions).toEqual([["node-a"], ["node-b"]]);
     expect(store.getState().nodes.find((node) => node.id === "node-b")?.position).toEqual({ x: 220, y: 220 });
 
@@ -702,7 +707,7 @@ describe("canvasStore", () => {
       kind: "updated",
       revision: 11,
     } as Change);
-    await queue.waitTail();
+    await waitForSyncBatch(queue);
     expect(fetchedCanvasRevisions.length).toBe(1);
     expect(store.getState().nodes.find((node) => node.id === "node-b")?.data.name).toBe("B-updated");
     expect(store.getState().nodeProjection).not.toBe(projectionBeforeDrag);

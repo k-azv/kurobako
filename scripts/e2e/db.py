@@ -32,7 +32,7 @@ def database_path_for_pid(pid: int) -> Path:
         return data_dir / "kurobako.db"
     if sys.platform.startswith("linux"):
         for entry in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0"):
-            if entry.startswith(b"KUROBAKO_USER_DATA_DIR="):
+            if entry.startswith(b"KUROBAKO_DATA_DIR="):
                 return Path(entry.split(b"=", 1)[1].decode()) / "kurobako.db"
             if entry.startswith(b"XDG_CONFIG_HOME="):
                 return database_path(Path(entry.split(b"=", 1)[1].decode()))

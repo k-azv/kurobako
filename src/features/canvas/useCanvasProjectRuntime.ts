@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
 import { api, type NodeLayout } from "@/api/client";
 import { discardFailedEntityWrite, flushAllEntityWriters } from "@/api/useEntityWriter";
 import { SerialQueue } from "@/lib/asyncQueue";
+import { isMissingNode } from "@/lib/errorMessages";
 import { errorMessage } from "./canvasAssetActions";
 import { createCanvasLayoutSaver } from "./canvasLayoutSaver";
 import {
@@ -9,10 +10,57 @@ import {
   createTextSaver,
   type ActiveLayoutOverlay,
   type CanvasProjectSyncHandle,
+  type CanvasTextSaver,
   type DragSession,
 } from "./canvasStore";
 import type { CanvasNodeProjectionMap } from "@/components/shared/workspaceContracts";
 import type { TextEditorHandle } from "./TextEditor";
+
+export function createExternalTextBodySync(options: {
+  queue: SerialQueue;
+  getTextSaver: () => CanvasTextSaver | null;
+  editingID: RefObject<string | null>;
+  editorRequest: RefObject<number>;
+  textEditorRef: RefObject<TextEditorHandle | null>;
+}): (nodeID: string) => void {
+  let syncSeq = 0;
+  return (nodeID) => {
+    if (options.editingID.current !== nodeID) return;
+    const request = options.editorRequest.current;
+    const token = ++syncSeq;
+    void options.queue
+      .enqueue(async () => {
+        if (
+          request !== options.editorRequest.current ||
+          token !== syncSeq ||
+          options.editingID.current !== nodeID
+        ) {
+          return;
+        }
+        const nodeRecord = await api.nodes.getNode(nodeID).catch((cause: unknown) => {
+          if (isMissingNode(cause)) return null;
+          throw cause;
+        });
+        if (
+          !nodeRecord ||
+          nodeRecord.type !== "text" ||
+          request !== options.editorRequest.current ||
+          token !== syncSeq ||
+          options.editingID.current !== nodeID
+        ) {
+          return;
+        }
+        options
+          .getTextSaver()
+          ?.applyExternalTextBody(
+            nodeID,
+            nodeRecord.text_body,
+            (body) => options.textEditorRef.current?.applyExternalBody(body) ?? false,
+          );
+      }, false)
+      .catch(() => {});
+  };
+}
 
 interface CanvasProjectRuntime {
   readonly queue: SerialQueue;
@@ -87,10 +135,23 @@ export function useCanvasProjectRuntime({
   pruneNodeUI,
 }: UseCanvasProjectRuntimeOptions): CanvasProjectRuntime {
   const syncHandleRef = useRef<CanvasProjectSyncHandle | null>(null);
+  const textSaverRef = useRef<CanvasTextSaver | null>(null);
 
   const queue = useMemo(
     () => new SerialQueue((cause) => setError(errorMessage(cause))),
     [projectID, setError],
+  );
+
+  const onExternalBodyInvalidated = useMemo(
+    () =>
+      createExternalTextBodySync({
+        queue,
+        getTextSaver: () => textSaverRef.current,
+        editingID,
+        editorRequest,
+        textEditorRef,
+      }),
+    [editorRequest, editingID, queue, textEditorRef],
   );
 
   const textSaver = useMemo(
@@ -105,9 +166,18 @@ export function useCanvasProjectRuntime({
           dismissNodeLengthHint(nodeID);
           bumpTextRevision(nodeID);
         },
+        onExternalBodyInvalidated,
       }),
-    [bumpTextRevision, dismissNodeLengthHint, isTaskLocked, queue, setError],
+    [
+      bumpTextRevision,
+      dismissNodeLengthHint,
+      isTaskLocked,
+      onExternalBodyInvalidated,
+      queue,
+      setError,
+    ],
   );
+  textSaverRef.current = textSaver;
 
   const layoutSaver = useMemo(
     () =>

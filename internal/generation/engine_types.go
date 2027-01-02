@@ -259,6 +259,7 @@ type ExecutionSnapshot struct {
 	AllowedAuthHosts []string                    `json:"allowed_auth_hosts,omitempty"`
 	LLMCapabilities  *FrozenLLMCapabilities      `json:"llm_capabilities,omitempty"`
 	Local            *FrozenLocalSnapshot        `json:"local,omitempty"`
+	SkipUndo         bool                        `json:"skip_undo,omitempty"`
 }
 
 type FrozenInputDescriptor struct {
@@ -644,6 +645,7 @@ type TaskSubmission struct {
 	PreStatements  []sqlite.Statement
 	PendingAssets  map[string]asset.AssetRecord
 	PendingBlobs   map[string]asset.Blob
+	SkipUndo       bool
 }
 
 type MediaOutcome struct {

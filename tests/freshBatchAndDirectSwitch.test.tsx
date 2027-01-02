@@ -620,6 +620,7 @@ describe("Canvas freshBatchByNode session-transient lifecycle", () => {
         kind: "updated",
         revision: ++resourceRevision,
       });
+      await new Promise((resolve) => setTimeout(resolve, 65));
       await flushMicrotasks(8);
     };
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kurobako 桌面无头 E2E 统一运行器（零第三方依赖）
 
-单次构建调试二进制，并发调度 scripts/e2e/suites/ 下的 11 个领域套件及 single-instance 子入口
+单次构建调试二进制，并发调度 scripts/e2e/suites/ 下的 12 个领域套件及 single-instance 子入口
 """
 
 from __future__ import annotations
@@ -58,6 +58,7 @@ SUITE_CATALOG: tuple[tuple[str, str], ...] = (
     ("video_editing", "视频抽帧、截取/淡入淡出/变速/合音/字幕中文折行/SAR 64:45 水印闭环、压力取消与重做栈保护及 860×560 布局"),
     ("a11y_and_motion", "Mutter RemoteDesktop 可信输入模态、Shift+F10 焦点归还与查看器亮暗帧防原生蓝环"),
     ("i18n", "en/en-XA 核心界面无漏翻与 3 规则物理审计、原生退出确认弹窗及语言热切换重启持久化"),
+    ("agent_cli", "离线入口分流、WebView 活选区 Pull、无刷新协同生图、隐藏态在线不弹窗与退出唤醒退出码 3"),
 )
 SINGLE_INSTANCE = "single-instance"
 BUILD_CACHE_ROOT = Path(tempfile.gettempdir()) / "kb-e2e-cache"
@@ -67,7 +68,7 @@ BUILD_CACHE_SCHEMA_VERSION = 1
 BUILD_CACHE_META_NAME = "cache-meta.json"
 _FINGERPRINT_DIR_RE = re.compile(r"^[0-9a-f]{16}$")
 _BUILD_ENV_KEYS = ("GOFLAGS", "MYGO_LDFLAGS", "MYGO_INSPECTOR")
-_BUILD_INPUT_DIRS = ("src", "locales", "internal", "resources")
+_BUILD_INPUT_DIRS = ("src", "locales", "internal", "resources", "cmd")
 _BUILD_INPUT_ROOT_FILES = (
     "go.mod",
     "go.sum",
@@ -78,6 +79,8 @@ _BUILD_INPUT_ROOT_FILES = (
     "tsconfig.json",
     "vite.config.ts",
     "vite.config.mjs",
+    "scripts/build.mjs",
+    "scripts/windows/installer.nsh",
 )
 _is_pool_worker = False
 _termination_signum: int | None = None
@@ -96,9 +99,6 @@ def _compute_build_fingerprint(project_root: Path) -> str:
         candidate = project_root / name
         if candidate.is_file():
             rel_paths.append(candidate)
-    for go_file in sorted(project_root.glob("*.go")):
-        if go_file.is_file() and not go_file.name.endswith("_test.go"):
-            rel_paths.append(go_file)
     for dirname in _BUILD_INPUT_DIRS:
         base = project_root / dirname
         if not base.is_dir():

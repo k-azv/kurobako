@@ -100,6 +100,8 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   configuration_operation_failed: "errConfigurationOperationFailed",
   provider_operation_failed: "errProviderOperationFailed",
   locale_unsupported: "errLocaleUnsupported",
+  cli_install_disabled: "errCliInstallDisabled",
+  cli_install_failed: "errCliInstallFailed",
   media_operation_failed: "errMediaOperationFailed",
   read_text_failed: "errReadTextFailed",
   project_id_required: "errProjectIdRequired",
@@ -313,7 +315,6 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   provider_endpoint_missing: "errProviderEndpointMissing",
   task_busy: "errTaskBusy",
   task_state_conflict: "errTaskStateConflict",
-  invalid_decision: "errInvalidDecision",
   task_cannot_cancel: "errTaskCannotCancel",
   task_not_found: "errTaskNotFound",
   task_no_remote_id: "errTaskNoRemoteId",
@@ -359,6 +360,7 @@ function intParam(params: ErrorParams, key: string): number {
 type ParameterizedErrorRenderer = (messages: ActiveMessages, params: ErrorParams) => string;
 
 const PARAMETERIZED_ERROR_RENDERERS: Readonly<Record<string, ParameterizedErrorRenderer>> = {
+  cli_install_conflict: (messages, params) => messages.errCliInstallConflict(params.path ?? ""),
   reference_role_unsupported: (messages, params) =>
     messages.errReferenceRoleUnsupported(params.role ?? ""),
   reference_kind_role_incompatible: (messages, params) =>

@@ -26,6 +26,14 @@ func BuildProjectTasksSnapshotQueryForTest(liveNodeIDsSubquery string) string {
 	return buildProjectTasksSnapshotQuery(liveNodeIDsSubquery)
 }
 
+func BuildListTasksQueryForTest(filter TaskListFilter) (string, []any) {
+	return buildListTasksQuery(filter)
+}
+
+func BuildListTasksCountQueryForTest(filter TaskListFilter) (string, []any) {
+	return buildListTasksCountQuery(filter)
+}
+
 func TestReasoningEffortFromParamsAcceptsAllCanonicalLevels(t *testing.T) {
 	t.Parallel()
 	for _, want := range AllReasoningEfforts {

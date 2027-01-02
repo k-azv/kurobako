@@ -84,6 +84,7 @@ import {
   SquareArrowUpRight as KubaiSquareArrowUpRight,
   Stamp as KubaiStamp,
   Sync as KubaiSync,
+  Terminal as KubaiTerminal,
   Trash as KubaiTrash,
   TriangleAlert as KubaiTriangleAlert,
   Type as KubaiType,
@@ -230,6 +231,7 @@ export const SquareArrowUpRight: IconComponent = /* @__PURE__ */ withAutoTrigger
   "SquareArrowUpRight",
 );
 export const Stamp: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiStamp);
+export const Terminal: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiTerminal);
 export const Trash2: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiTrash, "Trash2");
 export const TriangleAlert: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiTriangleAlert);
 export const Type: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiType);

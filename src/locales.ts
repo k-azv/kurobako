@@ -154,6 +154,24 @@ export interface Messages {
    */
   errLocaleUnsupported(): string;
   /**
+   * Error when installing the command-line tool symlink would overwrite an external non-symlink file.
+   *
+   * `A non-symlink file already exists at {path}`
+   */
+  errCliInstallConflict(path: string): string;
+  /**
+   * Error when trying to install the command-line tool in a development build or temporary disk image.
+   *
+   * `Command-line tool installation is unavailable in this environment`
+   */
+  errCliInstallDisabled(): string;
+  /**
+   * Fallback error when installing or registering the command-line tool fails.
+   *
+   * `Failed to install command-line tool`
+   */
+  errCliInstallFailed(): string;
+  /**
    * Fallback error message for media operations on canvas.
    *
    * `Media operation failed. Please try again`
@@ -1113,12 +1131,6 @@ export interface Messages {
    * `Task status has changed`
    */
   errTaskStateConflict(): string;
-  /**
-   * Error when resolving a stopped text task with an unsupported decision.
-   *
-   * `Invalid stop decision`
-   */
-  errInvalidDecision(): string;
   /**
    * Error when cancelling a task that is already terminal or non-cancellable.
    *
@@ -3478,6 +3490,48 @@ export interface Messages {
    */
   settingsLanguageSystem(): string;
   /**
+   * Label of the command-line tool installation row in the General settings section.
+   *
+   * `Command-line tool`
+   */
+  settingsCliLabel(): string;
+  /**
+   * Status text shown when the command-line tool is not installed in PATH.
+   *
+   * `Not installed`
+   */
+  settingsCliNotInstalled(): string;
+  /**
+   * Action button to install the command-line tool into PATH.
+   *
+   * `Install`
+   */
+  settingsCliInstall(): string;
+  /**
+   * Action button to reinstall or repair the command-line tool in PATH.
+   *
+   * `Reinstall`
+   */
+  settingsCliReinstall(): string;
+  /**
+   * Tooltip explaining why command-line tool installation is disabled in development builds.
+   *
+   * `Unavailable in development builds`
+   */
+  settingsCliDisabledDev(): string;
+  /**
+   * Tooltip explaining why command-line tool installation is disabled when running from a read-only macOS disk image.
+   *
+   * `Move Kurobako out of the disk image before installing`
+   */
+  settingsCliDisabledReadOnly(): string;
+  /**
+   * Tooltip explaining why command-line tool installation is disabled when running under macOS App Translocation.
+   *
+   * `Move Kurobako to Applications before installing`
+   */
+  settingsCliDisabledTranslocated(): string;
+  /**
    * Accessible label for the project cards grid section on the home screen.
    *
    * `Project list`
@@ -4191,36 +4245,6 @@ export interface Messages {
    * `V{version}`
    */
   tasksCandidateVersionBadge(version: number): string;
-  /**
-   * Title of the dialog asking whether to keep generated text over the current text node body.
-   *
-   * `Keep the generated text?`
-   */
-  tasksStopDecisionDialogTitle(): string;
-  /**
-   * Explanation of overwrite and restore outcomes in the text stop decision dialog.
-   *
-   * `The node already has text. Keep and overwrite writes the generated text to the node (Undo restores it); restore keeps the original text`
-   */
-  tasksStopDecisionDialogDescription(): string;
-  /**
-   * Label above the frozen generated text preview in the text stop decision dialog.
-   *
-   * `Generated text preview`
-   */
-  tasksStopDecisionPreviewLabel(): string;
-  /**
-   * Primary button in the text stop decision dialog that writes the generated text over the existing node text.
-   *
-   * `Keep and overwrite`
-   */
-  tasksStopDecisionKeepButton(): string;
-  /**
-   * Button in the text stop decision dialog that keeps the existing node text under the stopped task's current text body.
-   *
-   * `Restore original`
-   */
-  tasksStopDecisionRestoreButton(): string;
   /**
    * Retry button label in a task action error notice for non-refresh actions.
    *
@@ -12608,6 +12632,9 @@ const catalog = createCatalog<Messages>({
     "errConfigurationOperationFailed": [],
     "errProviderOperationFailed": [],
     "errLocaleUnsupported": [],
+    "errCliInstallConflict": ["path"],
+    "errCliInstallDisabled": [],
+    "errCliInstallFailed": [],
     "errMediaOperationFailed": [],
     "errReadTextFailed": [],
     "errProjectIdRequired": [],
@@ -12768,7 +12795,6 @@ const catalog = createCatalog<Messages>({
     "errProviderEndpointMissing": [],
     "errTaskBusy": [],
     "errTaskStateConflict": [],
-    "errInvalidDecision": [],
     "errTaskCannotCancel": [],
     "errTaskNotFound": [],
     "errTaskNoRemoteId": [],
@@ -13162,6 +13188,13 @@ const catalog = createCatalog<Messages>({
     "settingsNavProviders": [],
     "settingsLanguageLabel": [],
     "settingsLanguageSystem": [],
+    "settingsCliLabel": [],
+    "settingsCliNotInstalled": [],
+    "settingsCliInstall": [],
+    "settingsCliReinstall": [],
+    "settingsCliDisabledDev": [],
+    "settingsCliDisabledReadOnly": [],
+    "settingsCliDisabledTranslocated": [],
     "projectsListAriaLabel": [],
     "projectsLoading": [],
     "projectsEmptyTitle": [],
@@ -13281,11 +13314,6 @@ const catalog = createCatalog<Messages>({
     "tasksCandidatesToggle": [],
     "tasksCandidateStripAriaLabel": ["summary"],
     "tasksCandidateVersionBadge": ["version"],
-    "tasksStopDecisionDialogTitle": [],
-    "tasksStopDecisionDialogDescription": [],
-    "tasksStopDecisionPreviewLabel": [],
-    "tasksStopDecisionKeepButton": [],
-    "tasksStopDecisionRestoreButton": [],
     "tasksActionRetry": ["action"],
     "tasksActionFailureNotice": ["action", "reason"],
     "tasksActionErrorDismissAriaLabel": ["action"],
@@ -14706,6 +14734,9 @@ const catalog = createCatalog<Messages>({
       "errConfigurationOperationFailed": "Generation config operation failed",
       "errProviderOperationFailed": "Provider operation failed",
       "errLocaleUnsupported": "Unsupported interface language",
+      "errCliInstallConflict": "A non-symlink file already exists at {path}",
+      "errCliInstallDisabled": "Command-line tool installation is unavailable in this environment",
+      "errCliInstallFailed": "Failed to install command-line tool",
       "errMediaOperationFailed": "Media operation failed. Please try again",
       "errReadTextFailed": "Failed to read text content",
       "errProjectIdRequired": "Project ID is required",
@@ -14866,7 +14897,6 @@ const catalog = createCatalog<Messages>({
       "errProviderEndpointMissing": "Configure a service site or Base URL first",
       "errTaskBusy": "Task is currently busy. Please try again later",
       "errTaskStateConflict": "Task status has changed",
-      "errInvalidDecision": "Invalid stop decision",
       "errTaskCannotCancel": "Task cannot be cancelled at this stage",
       "errTaskNotFound": "Task record not found or has been deleted",
       "errTaskNoRemoteId": "Task has not synced to the remote service yet and cannot be refreshed",
@@ -15260,6 +15290,13 @@ const catalog = createCatalog<Messages>({
       "settingsNavProviders": "Providers",
       "settingsLanguageLabel": "Language",
       "settingsLanguageSystem": "System",
+      "settingsCliLabel": "Command-line tool",
+      "settingsCliNotInstalled": "Not installed",
+      "settingsCliInstall": "Install",
+      "settingsCliReinstall": "Reinstall",
+      "settingsCliDisabledDev": "Unavailable in development builds",
+      "settingsCliDisabledReadOnly": "Move Kurobako out of the disk image before installing",
+      "settingsCliDisabledTranslocated": "Move Kurobako to Applications before installing",
       "projectsListAriaLabel": "Project list",
       "projectsLoading": "Loading projects...",
       "projectsEmptyTitle": "No projects yet",
@@ -15379,11 +15416,6 @@ const catalog = createCatalog<Messages>({
       "tasksCandidatesToggle": "Candidates",
       "tasksCandidateStripAriaLabel": "Candidate statuses: {summary}",
       "tasksCandidateVersionBadge": "V{version}",
-      "tasksStopDecisionDialogTitle": "Keep the generated text?",
-      "tasksStopDecisionDialogDescription": "The node already has text. Keep and overwrite writes the generated text to the node (Undo restores it); restore keeps the original text",
-      "tasksStopDecisionPreviewLabel": "Generated text preview",
-      "tasksStopDecisionKeepButton": "Keep and overwrite",
-      "tasksStopDecisionRestoreButton": "Restore original",
       "tasksActionRetry": "Retry {action}",
       "tasksActionFailureNotice": "{action} failed: {reason}",
       "tasksActionErrorDismissAriaLabel": "Dismiss {action} error",
@@ -16803,6 +16835,9 @@ const catalog = createCatalog<Messages>({
       "errConfigurationOperationFailed": "生成配置操作失败",
       "errProviderOperationFailed": "供应商操作失败",
       "errLocaleUnsupported": "不支持该界面语言",
+      "errCliInstallConflict": "路径 {path} 已存在非符号链接的外部文件",
+      "errCliInstallDisabled": "当前运行环境不支持安装命令行工具",
+      "errCliInstallFailed": "安装命令行工具失败",
       "errMediaOperationFailed": "媒体操作失败，请重试",
       "errReadTextFailed": "读取正文失败",
       "errProjectIdRequired": "缺少项目标识",
@@ -16963,7 +16998,6 @@ const catalog = createCatalog<Messages>({
       "errProviderEndpointMissing": "未配置服务站点或 Base URL",
       "errTaskBusy": "任务正在处理中，请稍后再试",
       "errTaskStateConflict": "任务状态已更新",
-      "errInvalidDecision": "无效的停止处理选项",
       "errTaskCannotCancel": "当前阶段无法取消任务",
       "errTaskNotFound": "任务记录不存在或已被删除",
       "errTaskNoRemoteId": "任务尚未同步到远端，暂时无法重新查询",
@@ -17357,6 +17391,13 @@ const catalog = createCatalog<Messages>({
       "settingsNavProviders": "供应商",
       "settingsLanguageLabel": "界面语言",
       "settingsLanguageSystem": "跟随系统",
+      "settingsCliLabel": "命令行工具",
+      "settingsCliNotInstalled": "未安装",
+      "settingsCliInstall": "安装",
+      "settingsCliReinstall": "重新安装",
+      "settingsCliDisabledDev": "开发构建中不可用",
+      "settingsCliDisabledReadOnly": "请先将 Kurobako 移出磁盘映像后再安装",
+      "settingsCliDisabledTranslocated": "请先将 Kurobako 移入应用程序目录后再安装",
       "projectsListAriaLabel": "项目列表",
       "projectsLoading": "正在读取项目",
       "projectsEmptyTitle": "还没有项目",
@@ -17476,11 +17517,6 @@ const catalog = createCatalog<Messages>({
       "tasksCandidatesToggle": "候选明细",
       "tasksCandidateStripAriaLabel": "候选状态：{summary}",
       "tasksCandidateVersionBadge": "V{version}",
-      "tasksStopDecisionDialogTitle": "保留生成的正文？",
-      "tasksStopDecisionDialogDescription": "节点已有正文。保留并覆盖会写入生成的正文（可用 Ctrl+Z 撤回），还原则保持原正文不变",
-      "tasksStopDecisionPreviewLabel": "生成正文预览",
-      "tasksStopDecisionKeepButton": "保留并覆盖",
-      "tasksStopDecisionRestoreButton": "还原原正文",
       "tasksActionRetry": "重试{action}",
       "tasksActionFailureNotice": "{action}失败：{reason}",
       "tasksActionErrorDismissAriaLabel": "关闭{action}失败提示",

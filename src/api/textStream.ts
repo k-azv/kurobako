@@ -18,7 +18,6 @@ export interface TextStreamState {
   readonly seq: number;
   readonly text: string;
   readonly reasoning: string;
-  readonly frozenText: string;
 }
 
 interface TextTaskStreamTrackerOptions {
@@ -49,7 +48,6 @@ const EMPTY_STATE: TextStreamState = Object.freeze({
   seq: 0,
   text: "",
   reasoning: "",
-  frozenText: "",
 });
 
 function bufferingState(taskID: string): TextStreamState {
@@ -62,7 +60,6 @@ function bufferingState(taskID: string): TextStreamState {
     seq: 0,
     text: "",
     reasoning: "",
-    frozenText: "",
   };
 }
 
@@ -76,7 +73,6 @@ function closedState(taskID: string, seq: number, snapshotSeq: number): TextStre
     seq,
     text: "",
     reasoning: "",
-    frozenText: "",
   };
 }
 
@@ -89,20 +85,6 @@ function snapshotState(
   snapshot: TextStreamSnapshot,
   snapshotSeq: number,
 ): TextStreamState {
-  const text = snapshot.text ?? "";
-  if (snapshot.phase === "awaiting_decision") {
-    return {
-      taskID,
-      status: "attached",
-      attached: true,
-      phase: "awaiting_decision",
-      snapshotSeq,
-      seq: snapshotSeq,
-      text,
-      reasoning: "",
-      frozenText: snapshot.frozen_text ?? text,
-    };
-  }
   return {
     taskID,
     status: "attached",
@@ -110,43 +92,26 @@ function snapshotState(
     phase: "streaming",
     snapshotSeq,
     seq: snapshotSeq,
-    text,
+    text: snapshot.text ?? "",
     reasoning: snapshot.reasoning ?? "",
-    frozenText: "",
   };
 }
 
 function applyEvent(state: TextStreamState, event: TextStreamEvent): TextStreamState {
   const textDelta = event.text_delta ?? "";
   const reasoningDelta = event.reasoning_delta ?? "";
-  switch (event.phase) {
-    case "closed":
-      return closedState(state.taskID, event.seq, state.snapshotSeq);
-    case "awaiting_decision": {
-      const text = state.text + textDelta;
-      return {
-        ...state,
-        status: "attached",
-        attached: true,
-        phase: "awaiting_decision",
-        seq: event.seq,
-        text,
-        reasoning: "",
-        frozenText: text,
-      };
-    }
-    case "streaming":
-    default:
-      return {
-        ...state,
-        status: "attached",
-        attached: true,
-        phase: "streaming",
-        seq: event.seq,
-        text: state.text + textDelta,
-        reasoning: state.reasoning + reasoningDelta,
-      };
+  if (event.phase === "closed") {
+    return closedState(state.taskID, event.seq, state.snapshotSeq);
   }
+  return {
+    ...state,
+    status: "attached",
+    attached: true,
+    phase: "streaming",
+    seq: event.seq,
+    text: state.text + textDelta,
+    reasoning: state.reasoning + reasoningDelta,
+  };
 }
 
 function sameState(left: TextStreamState, right: TextStreamState): boolean {
@@ -158,8 +123,7 @@ function sameState(left: TextStreamState, right: TextStreamState): boolean {
     left.snapshotSeq === right.snapshotSeq &&
     left.seq === right.seq &&
     left.text === right.text &&
-    left.reasoning === right.reasoning &&
-    left.frozenText === right.frozenText
+    left.reasoning === right.reasoning
   );
 }
 
@@ -212,11 +176,7 @@ export function createTextTaskStreamTracker(
       (snapshot) => {
         if (!isCurrent()) return;
         const snapshotSeq = normalizeSeq(snapshot?.snapshot_seq);
-        if (!snapshot?.attached || snapshot.phase === "closed") {
-          closeAndFallback(Math.max(state.seq, snapshotSeq), snapshotSeq);
-          return;
-        }
-        if (snapshot.phase !== "streaming" && snapshot.phase !== "awaiting_decision") {
+        if (!snapshot?.attached || snapshot.phase !== "streaming") {
           closeAndFallback(Math.max(state.seq, snapshotSeq), snapshotSeq);
           return;
         }
@@ -233,12 +193,6 @@ export function createTextTaskStreamTracker(
           if (seq !== current.seq + 1) {
             updateState({ ...current, status: "buffering", attached: false });
             buffer = ordered.slice(index);
-            requestAttach();
-            return;
-          }
-          if (event.phase === "awaiting_decision") {
-            updateState({ ...current, status: "buffering", attached: false, reasoning: "" });
-            buffer = ordered.slice(index + 1);
             requestAttach();
             return;
           }
@@ -266,11 +220,6 @@ export function createTextTaskStreamTracker(
       return;
     }
     if (seq <= state.seq) return;
-    if (event.phase === "awaiting_decision") {
-      updateState({ ...state, status: "buffering", attached: false, reasoning: "" });
-      requestAttach();
-      return;
-    }
     if (seq > state.seq + 1) {
       updateState({ ...state, status: "buffering", attached: false });
       buffer = [{ ...event, seq }];
@@ -347,14 +296,12 @@ export function useTextTaskStream(options: UseTextTaskStreamOptions): TextStream
 
 export function isTextStreamActive(state: TextStreamState): boolean {
   return (
-    (state.status === "attached" || state.status === "buffering") &&
-    (state.phase === "streaming" || state.phase === "awaiting_decision")
+    (state.status === "attached" || state.status === "buffering") && state.phase === "streaming"
   );
 }
 
 export function textStreamDisplayText(state: TextStreamState): string {
   if (state.status === "buffering" && state.phase === "closed") return "";
-  if (state.phase === "awaiting_decision") return state.frozenText || state.text;
   return state.text;
 }
 

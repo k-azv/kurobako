@@ -14,7 +14,7 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// 文本 running 任务投影 stop 动作，由 StopTextTask 与 ResolveStoppedTextTask 承接裁决
+// 文本 running 任务投影 stop 动作，由 StopTextTask 承接直接取消并保留原正文
 const textStopActionEnabled = true
 
 func normalizeSubmissionCandidateCount(nodeKind string, count int) (int, error) {
@@ -220,41 +220,49 @@ func insertTaskInputStatement(taskID string, descriptor FrozenInputDescriptor) s
 	}
 }
 
-// 返回的回调必须在写作用域外、提交成功后调用一次，用于发布通知并唤醒调度
+// SubmitTask 提交单条或批量生成任务并返回主任务摘要；返回回调须在写作用域外调用一次
 func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmission) (TaskSummary, func(), error) {
+	created, commit, err := service.SubmitTaskBatch(ctx, submission)
+	if err != nil {
+		return TaskSummary{}, nil, err
+	}
+	return created[0], commit, nil
+}
+
+// SubmitTaskBatch 提交本次新建的全部候选任务并返回完整列表；返回回调须在写作用域外调用一次
+func (service *Service) SubmitTaskBatch(ctx context.Context, submission TaskSubmission) ([]TaskSummary, func(), error) {
 	if service == nil {
-		return TaskSummary{}, nil, fmt.Errorf("generation: task engine is unavailable")
+		return nil, nil, fmt.Errorf("generation: task engine is unavailable")
 	}
 	if service.isReadOnlyProtected() {
-		return TaskSummary{}, nil, ErrProviderStoreProtected
+		return nil, nil, ErrProviderStoreProtected
 	}
 	if service.store == nil || service.tasks == nil {
-		return TaskSummary{}, nil, fmt.Errorf("generation: task engine is unavailable")
+		return nil, nil, fmt.Errorf("generation: task engine is unavailable")
 	}
 	if submission.ProjectID == "" || submission.NodeID == "" || !validNodeKind(submission.NodeKind) ||
 		submission.ProviderID == "" || submission.ModelID == "" || submission.InputMode == "" {
-		return TaskSummary{}, nil, fmt.Errorf("%w: incomplete task submission", ErrTaskStateConflict)
+		return nil, nil, fmt.Errorf("%w: incomplete task submission", ErrTaskStateConflict)
 	}
 	requestedCount, err := normalizeSubmissionCandidateCount(submission.NodeKind, submission.CandidateCount)
 	if err != nil {
-		return TaskSummary{}, nil, err
+		return nil, nil, err
 	}
 	engine := service.tasks
 	engine.mu.Lock()
 	if !engine.started || engine.closed {
 		engine.mu.Unlock()
-		return TaskSummary{}, nil, ErrTaskEngineNotStarted
+		return nil, nil, ErrTaskEngineNotStarted
 	}
 	if engine.paused {
 		engine.mu.Unlock()
-		return TaskSummary{}, nil, ErrTaskEnginePaused
+		return nil, nil, ErrTaskEnginePaused
 	}
 	engine.mu.Unlock()
 
 	var (
-		primarySummary TaskSummary
-		createdBatch   []TaskSummary
-		commit         func()
+		createdBatch []TaskSummary
+		commit       func()
 	)
 	err = service.store.WithWrite(ctx, func(writeCtx context.Context) error {
 		if service.isReadOnlyProtected() {
@@ -366,7 +374,6 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 		if _, err := service.store.Transaction(writeCtx, statements); err != nil {
 			return err
 		}
-		primarySummary = createdBatch[0]
 		commit = func() {
 			service.publishTasksCreated(createdBatch)
 			engine.WakeDispatch()
@@ -374,9 +381,9 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 		return nil
 	})
 	if err != nil {
-		return TaskSummary{}, nil, err
+		return nil, nil, err
 	}
-	return primarySummary, commit, nil
+	return createdBatch, commit, nil
 }
 
 func findResolvedTaskModel(models []resolvedProviderModel, modelID string) (resolvedProviderModel, bool) {
@@ -583,6 +590,7 @@ func (service *Service) buildExecutionSnapshot(
 		UploadPurposes:   uploadPurposes,
 		AllowedAuthHosts: allowedAuthHosts,
 		LLMCapabilities:  llmCapabilities,
+		SkipUndo:         submission.SkipUndo,
 	}
 	return snapshot, descriptors, nil
 }

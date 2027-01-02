@@ -32,7 +32,7 @@ test("desktop flush and project return both wait for a pending toolbar write", a
   const backend = createWorkspaceBackend({
     project,
     handle: async (method) => {
-      if (method === "Projects.CreateCanvasNode") return createNode.promise;
+      if (method === "Projects.CreateCanvasNodeAuto") return createNode.promise;
       if (method === "Assets.RegisterMediaOrigin") throw new Error("media server unavailable");
       return undefined;
     },
@@ -47,9 +47,15 @@ test("desktop flush and project return both wait for a pending toolbar write", a
   try {
     await click(view.byTestID("toolbar-add"));
     await click(view.byTestID("add-text"));
-    expect(backend.calls.map((entry) => entry.method)).toContain("Projects.CreateCanvasNode");
+    expect(backend.calls.map((entry) => entry.method)).toContain("Projects.CreateCanvasNodeAuto");
 
     expect(window.kurobakoFlushPending).toBeFunction();
+    expect(window.kurobakoGetActiveWorkspace?.()).toMatchObject({
+      project_id: project.id,
+      selected_node_ids: [],
+      selected_group_id: null,
+      zoom: 1,
+    });
     let flushed = false;
     const flush = window.kurobakoFlushPending!().then(() => void (flushed = true));
     await click(view.byTestID("back-to-projects"));
@@ -64,12 +70,13 @@ test("desktop flush and project return both wait for a pending toolbar write", a
     expect(methods).toEqual([
       "Generation.GetProjectTasksSnapshot",
       "Generation.GetProvidersState",
-      "Projects.CreateCanvasNode",
+      "Projects.CreateCanvasNodeAuto",
       "Projects.GetCanvas",
     ]);
     expect(returned).toBe(true);
     await view.unmount();
     expect(window.kurobakoFlushPending).toBeUndefined();
+    expect(window.kurobakoGetActiveWorkspace).toBeUndefined();
   } finally {
     createNode.resolve(createdNode);
   }

@@ -175,29 +175,38 @@ func parseRepoPackages(root string) (map[string]*parsedGoPackage, map[string][]*
 		return nil
 	}
 
-	if err := parseDir(root, modulePrefix, "."); err != nil {
-		return nil, nil, err
-	}
-	internalRoot := filepath.Join(root, "internal")
-	err := filepath.WalkDir(internalRoot, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if !entry.IsDir() {
+	walkTree := func(baseName string) error {
+		baseDir := filepath.Join(root, baseName)
+		if _, err := os.Stat(baseDir); os.IsNotExist(err) {
 			return nil
 		}
-		if strings.HasPrefix(entry.Name(), ".") || entry.Name() == "testdata" {
-			return filepath.SkipDir
-		}
-		rel, err := filepath.Rel(root, path)
+		err := filepath.WalkDir(baseDir, func(path string, entry fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if !entry.IsDir() {
+				return nil
+			}
+			if strings.HasPrefix(entry.Name(), ".") || entry.Name() == "testdata" {
+				return filepath.SkipDir
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			relSlash := filepath.ToSlash(rel)
+			return parseDir(path, modulePrefix+"/"+relSlash, relSlash)
+		})
 		if err != nil {
-			return err
+			return fmt.Errorf("walk %s/: %w", baseName, err)
 		}
-		relSlash := filepath.ToSlash(rel)
-		return parseDir(path, modulePrefix+"/"+relSlash, relSlash)
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("walk internal/: %w", err)
+		return nil
+	}
+	if err := walkTree("cmd"); err != nil {
+		return nil, nil, err
+	}
+	if err := walkTree("internal"); err != nil {
+		return nil, nil, err
 	}
 	return byImport, byName, nil
 }
@@ -459,16 +468,16 @@ func TestWireStructJSONTags(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
 	byImport, _ := loadRepoPackages(t, root)
-	mainPkg := byImport[modulePrefix]
+	mainPkg := byImport[desktopMainPkg]
 	if mainPkg == nil {
-		t.Fatal("failed to load root main package")
+		t.Fatal("failed to load cmd/kurobako main package")
 	}
 
-	bindingsPath := filepath.Join(root, "bindings.go")
+	bindingsPath := filepath.Join(root, "cmd", "kurobako", "bindings.go")
 	fset := token.NewFileSet()
 	bindingsFile, err := parser.ParseFile(fset, bindingsPath, nil, 0)
 	if err != nil {
-		t.Fatalf("parse bindings.go: %v", err)
+		t.Fatalf("parse cmd/kurobako/bindings.go: %v", err)
 	}
 	bindingsImports := fileImportMap(bindingsFile)
 
@@ -493,17 +502,17 @@ func TestWireStructJSONTags(t *testing.T) {
 					return true
 				}
 				if len(call.Args) != 2 {
-					t.Errorf("bindings.go: unexpected BindAs arg count %d", len(call.Args))
+					t.Errorf("cmd/kurobako/bindings.go: unexpected BindAs arg count %d", len(call.Args))
 					return true
 				}
 				recvName := resolveBoundReceiverType(t, mainPkg, bindServicesParams, call.Args[1])
 				if recvName == "" {
-					t.Errorf("bindings.go:%d: could not resolve BindAs receiver type", fset.Position(call.Pos()).Line)
+					t.Errorf("cmd/kurobako/bindings.go:%d: could not resolve BindAs receiver type", fset.Position(call.Pos()).Line)
 					return true
 				}
 				methods := mainPkg.methods[recvName]
 				if len(methods) == 0 {
-					t.Errorf("bindings.go: bound receiver %s has no exported methods", recvName)
+					t.Errorf("cmd/kurobako/bindings.go: bound receiver %s has no exported methods", recvName)
 					return true
 				}
 				for _, m := range methods {
@@ -566,7 +575,31 @@ func TestWireStructJSONTags(t *testing.T) {
 		}
 	}
 	if len(rootTypes) == 0 {
-		t.Fatal("discovered zero wire types in bindings.go")
+		t.Fatal("discovered zero wire types in cmd/kurobako/bindings.go")
+	}
+
+	controlwirePkg := byImport[internalPrefix+"controlwire"]
+	if controlwirePkg == nil {
+		t.Fatal("failed to load internal/controlwire package")
+	}
+	controlwireDTOCount := 0
+	for name, td := range controlwirePkg.types {
+		if !ast.IsExported(name) {
+			continue
+		}
+		if _, ok := td.spec.Type.(*ast.StructType); !ok {
+			continue
+		}
+		controlwireDTOCount++
+		rootTypes = append(rootTypes, wireTypeRef{
+			pkg:     controlwirePkg,
+			imports: td.imports,
+			expr:    &ast.Ident{Name: name},
+			origin:  "internal/controlwire." + name,
+		})
+	}
+	if controlwireDTOCount == 0 {
+		t.Fatal("discovered zero wire DTO structs in internal/controlwire")
 	}
 
 	checker := wireTagChecker{
@@ -577,7 +610,7 @@ func TestWireStructJSONTags(t *testing.T) {
 	for _, ref := range rootTypes {
 		checker.walkExpr(ref.pkg, ref.imports, ref.expr, ref.origin)
 	}
-	t.Logf("checked %d wire types across %d binding entry refs", len(checker.visited), len(rootTypes))
+	t.Logf("checked %d wire types across %d entry refs (%d controlwire DTOs)", len(checker.visited), len(rootTypes), controlwireDTOCount)
 	var sorted []string
 	for msg := range checker.failures {
 		sorted = append(sorted, msg)

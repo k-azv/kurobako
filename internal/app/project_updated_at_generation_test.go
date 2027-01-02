@@ -140,7 +140,7 @@ func TestAssembledProjectUpdatedAtGenerationArchiveAndTaskLifecycle(t *testing.T
 	})
 }
 
-func TestAssembledProjectUpdatedAtViewportReconcileAndTextStopRestore(t *testing.T) {
+func TestAssembledProjectUpdatedAtViewportReconcileAndTextStop(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
@@ -163,80 +163,48 @@ func TestAssembledProjectUpdatedAtViewportReconcileAndTextStopRestore(t *testing
 		}
 	})
 
-	for _, tc := range []struct {
-		name     string
-		chunk    string
-		decision generation.StoppedTextDecision
-		advances bool
-	}{
-		{"text_stop_keep_advances", "保留正文", generation.StoppedTextDecisionKeep, true},
-		{"text_stop_restore_does_not_advance", "部分正文", generation.StoppedTextDecisionRestore, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			srv, started, _ := startBlockingTextStream(t, tc.chunk, false)
-			s := openAppServices(t, withFastEngine)
-			proj := must(s.Projects.CreateProject(ctx, "更新时间-"+tc.name))(t)
-			nodeView := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "text", 0, 0))(t)
-			original := must(s.Nodes.UpdateTextNodeBody(ctx, nodeView.Node.ID, "原正文"))(t)
-			if _, err := s.Undo.RenameNode(ctx, nodeView.Node.ID, "停止前名称"); err != nil {
-				t.Fatal(err)
-			}
-			undoneRename := must(s.Undo.Undo(ctx, proj.ID))(t)
-			if !undoneRename.Applied || !undoneRename.State.CanRedo || undoneRename.State.RedoDepth != 1 ||
-				undoneRename.State.NextRedoKind != undo.KindRenameNode {
-				t.Fatalf("seed redo before stop = %#v", undoneRename)
-			}
-			provider, modelID := createTextProvider(t, s, "停止账号", srv.URL)
-			saveConfig(t, s, nodeView.Node.ID, provider.ID, modelID, generation.NodeKindText, "script", "继续写", nil)
-			task := must(s.Nodes.SubmitNodeTask(ctx, nodeView.Node.ID))(t)
-			select {
-			case <-started:
-			case <-time.After(5 * time.Second):
-				t.Fatal("text stream did not start")
-			}
-			var frozenText string
-			testkit.Eventually(t, 5*time.Second, "streamed text snapshot", func() bool {
-				snapshot := s.Catalog.AttachTextTaskStream(task.ID)
-				if snapshot.Attached && snapshot.Text != "" {
-					frozenText = snapshot.Text
-					return true
-				}
-				return false
-			})
-			assertUpdatedAtUnchanged(t, "StopTextTask", s, proj.ID, func() {
-				if stopped := must(s.Catalog.StopTextTask(ctx, task.ID))(t); stopped.Outcome != generation.StopTextAwaitingDecision {
-					t.Fatalf("stop outcome = %#v", stopped)
-				}
-			})
-			resolve := func() {
-				if resolved := must(s.Catalog.ResolveStoppedTextTask(ctx, task.ID, tc.decision))(t); resolved.Status != generation.TaskStatusCancelled {
-					t.Fatalf("resolve task = %#v", resolved)
-				}
-			}
-			if tc.advances {
-				assertUpdatedAtAdvances(t, "ResolveStoppedTextTask keep", s, proj.ID, resolve)
-				if detail := must(s.Nodes.GetNode(ctx, nodeView.Node.ID))(t); detail.TextBody != frozenText {
-					t.Fatalf("keep text = %q, want %q", detail.TextBody, frozenText)
-				}
-				state := must(s.Undo.State(ctx, proj.ID))(t)
-				if !state.CanUndo || state.Depth != 1 || state.NextKind != undo.KindTextBody ||
-					state.CanRedo || state.RedoDepth != 0 {
-					t.Fatalf("keep state = %#v", state)
-				}
-			} else {
-				assertUpdatedAtUnchanged(t, "ResolveStoppedTextTask restore", s, proj.ID, resolve)
-				if detail := must(s.Nodes.GetNode(ctx, nodeView.Node.ID))(t); detail.TextBody != "原正文" || detail.CurrentAssetID != original.CurrentAssetID {
-					t.Fatalf("restore mutated node = %#v", detail)
-				}
-				state := must(s.Undo.State(ctx, proj.ID))(t)
-				if state.CanUndo || state.Depth != 0 || !state.CanRedo || state.RedoDepth != 1 ||
-					state.NextRedoKind != undo.KindRenameNode {
-					t.Fatalf("restore state = %#v", state)
-				}
+	t.Run("text_stop_does_not_advance", func(t *testing.T) {
+		t.Parallel()
+		srv, started, _ := startBlockingTextStream(t, "部分正文", false)
+		s := openAppServices(t, withFastEngine)
+		proj := must(s.Projects.CreateProject(ctx, "更新时间-text_stop"))(t)
+		nodeView := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "text", 0, 0))(t)
+		original := must(s.Nodes.UpdateTextNodeBody(ctx, nodeView.Node.ID, "原正文"))(t)
+		if _, err := s.Undo.RenameNode(ctx, nodeView.Node.ID, "停止前名称"); err != nil {
+			t.Fatal(err)
+		}
+		undoneRename := must(s.Undo.Undo(ctx, proj.ID))(t)
+		if !undoneRename.Applied || !undoneRename.State.CanRedo || undoneRename.State.RedoDepth != 1 ||
+			undoneRename.State.NextRedoKind != undo.KindRenameNode {
+			t.Fatalf("seed redo before stop = %#v", undoneRename)
+		}
+		provider, modelID := createTextProvider(t, s, "停止账号", srv.URL)
+		saveConfig(t, s, nodeView.Node.ID, provider.ID, modelID, generation.NodeKindText, "script", "继续写", nil)
+		task := must(s.Nodes.SubmitNodeTask(ctx, nodeView.Node.ID))(t)
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("text stream did not start")
+		}
+		testkit.Eventually(t, 5*time.Second, "streamed text snapshot", func() bool {
+			snapshot := s.Catalog.AttachTextTaskStream(task.ID)
+			return snapshot.Attached && snapshot.Text != ""
+		})
+		assertUpdatedAtUnchanged(t, "StopTextTask", s, proj.ID, func() {
+			stopped := must(s.Catalog.StopTextTask(ctx, task.ID))(t)
+			if stopped.Outcome != generation.StopTextCancelledUnchanged || stopped.Task.Status != generation.TaskStatusCancelled {
+				t.Fatalf("stop outcome = %#v", stopped)
 			}
 		})
-	}
+		if detail := must(s.Nodes.GetNode(ctx, nodeView.Node.ID))(t); detail.TextBody != "原正文" || detail.CurrentAssetID != original.CurrentAssetID {
+			t.Fatalf("stop mutated node = %#v", detail)
+		}
+		state := must(s.Undo.State(ctx, proj.ID))(t)
+		if state.CanUndo || state.Depth != 0 || !state.CanRedo || state.RedoDepth != 1 ||
+			state.NextRedoKind != undo.KindRenameNode {
+			t.Fatalf("stop state = %#v", state)
+		}
+	})
 }
 
 func TestAssembledProjectUpdatedAtAppliedUndoPathsAdvance(t *testing.T) {

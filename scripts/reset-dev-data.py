@@ -13,7 +13,7 @@ import platform
 import stat
 import sys
 
-APP_NAME = "Kurobako"
+APP_NAME = "Kurobako Dev"
 LOCK_FILE_NAME = "kurobako.lock"
 
 # Linux openat2(2) 在常见 64/32 位架构上的统一系统调用号与解析标志
@@ -104,7 +104,7 @@ def resolve_config_root() -> str:
 
 
 def open_verified_data_dir(config_root: str) -> tuple[int | None, str]:
-    """逐级以 openat2 打开配置根与 Kurobako 目录，拒绝 symlink 与跨挂载重定向"""
+    """逐级以 openat2 打开配置根与 Kurobako Dev 目录，拒绝 symlink 与跨挂载重定向"""
     target_display = os.path.join(config_root, APP_NAME)
     dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC
 
@@ -234,7 +234,7 @@ def main(argv: list[str]) -> int:
         raise RuntimeError(f"未验证 openat2 系统调用号的 CPU 架构，拒绝执行: {machine}")
 
     parser = argparse.ArgumentParser(
-        description="安全清空本机开发期 Kurobako 受管用户数据（仅 Linux，保留锁文件、根目录与非受管文件）"
+        description="安全清空本机开发期 Kurobako Dev 受管用户数据（仅 Linux，保留锁文件、根目录与非受管文件）"
     )
     parser.add_argument(
         "--dry-run",

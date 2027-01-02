@@ -12,12 +12,13 @@ bun run check:reachability                               # 单独运行桌面 IP
 bun run verify:full                                      # 串行执行全量 check、check:reachability、前端并行测试与 Go -short 测试
 ```
 
-桌面端端到端验收统一通过 [run_e2e.py](run_e2e.py) 调度，采用零第三方依赖的 Python 标准库实现：未传 `--app` 时按源码、`resources/`、平台/架构、构建配置及 `GOFLAGS`/`MYGO_LDFLAGS`/`MYGO_INSPECTOR` 计算内容指纹，在临时缓存目录按 `cache-meta.json` 复用单次 `CGO_ENABLED=0 mygo build -debug -skip-installer -skip-dmg` 产物，随后调度 [scripts/e2e/suites/](e2e/suites/) 下的 11 个业务能力域套件（其中 `app_lifecycle`、`media_playback`、`config_and_providers`、`resource_library`、`generation_tasks` 共 5 个为跨平台套件）；运行器基于套件显式声明的 `REQUIRED_CAPABILITIES` 与 `SuiteContext.record_skip` 固定汇报 `PASS / FAIL / SKIPPED` 清单，Linux 默认启用 `--strict-skips`（任何非预期跳过直接判失败），macOS / Windows 默认启用 `--allow-skips`（运行全部跨平台套件并打印完整跳过项与缺失能力）
+桌面端端到端验收统一通过 [run_e2e.py](run_e2e.py) 调度，采用零第三方依赖的 Python 标准库实现：未传 `--app` 时按源码、`resources/`、`cmd/`、平台/架构、构建配置及 `GOFLAGS`/`MYGO_LDFLAGS`/`MYGO_INSPECTOR` 计算内容指纹，在临时缓存目录按 `cache-meta.json` 复用经 [build.mjs](build.mjs) 触发的单次 `CGO_ENABLED=0 mygo build -debug -skip-installer -skip-dmg` 产物（Windows 额外前置编出伴生控制台 `bin/kurobako.exe`；开发态 CLI 直连 `Kurobako Dev` 可用 [dev-cli.mjs](dev-cli.mjs) 即 `bun run cli`），随后调度 [scripts/e2e/suites/](e2e/suites/) 下的 12 个业务能力域套件（其中 `app_lifecycle`、`media_playback`、`config_and_providers`、`resource_library`、`generation_tasks`、`agent_cli` 共 6 个为跨平台套件）；运行器基于套件显式声明的 `REQUIRED_CAPABILITIES` 与 `SuiteContext.record_skip` 固定汇报 `PASS / FAIL / SKIPPED` 清单，Linux 默认启用 `--strict-skips`（任何非预期跳过直接判失败），macOS / Windows 默认启用 `--allow-skips`（运行全部跨平台套件并打印完整跳过项与缺失能力）
 
 ```sh
-python3 scripts/run_e2e.py                               # 全量并行运行 11 个领域套件
+python3 scripts/run_e2e.py                               # 全量并行运行 12 个领域套件
 python3 scripts/run_e2e.py --list                        # 列出全部领域套件与独立子入口
 python3 scripts/run_e2e.py generation media              # 按套件名或子串过滤运行
+python3 scripts/run_e2e.py agent_cli                     # 仅运行桌面与 CLI 跨进程闭环套件
 python3 scripts/run_e2e.py --no-cache image_editing      # 忽略本地指纹缓存强制重新构建
 python3 scripts/run_e2e.py --app /path/to/kurobako       # 复用已构建的调试二进制
 python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /tmp/kb-si
@@ -34,14 +35,15 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | `media_playback` | [media_playback.py](e2e/suites/media_playback.py) | `()`（跨平台；非 Linux 跳过 `viewer_specs_native_menu`） | 图/视/音本地导入与单文件导出逐字节校验、PipeWire 真实播放/跳转与 Wavesurfer、单活跃互斥、离屏流释放与查看器活跃流保持、全局音量同步真实 `<audio>/<video>.volume` 与 `70%` 跨重启持久化、查看器只读规格文本原生右键菜单放行/未命中拦截与选区保持，以及经 [batch_export_flow.py](e2e/batch_export_flow.py) 执行的多选右键批量导出闭环（同 `Blob` 去重、同名 ` (2)` 防覆盖与单文件导出不受影响） |
 | `config_and_providers` | [config_and_providers.py](e2e/suites/config_and_providers.py) | `()`（跨平台；非 POSIX 跳过 `providers_file_mode_0600`） | UI 创建保存供应商校验落盘与 API Key 脱敏，以及同进程运行时 `providers.json` 双损坏只读保护态经 UI 重载恢复与「重置配置」生成 `.corrupt.<timestamp>` 备份和 `0600` 权限校验 |
 | `resource_library` | [resource_library.py](e2e/suites/resource_library.py) | `()`（跨平台） | 全局资源库 1 项媒体与 1 项 `SavedPrompt` 跨项目复用（共享物理 `Blob` 不增文件）、原生导出逐字节校验、删除项目 A 后全局库存活，以及重启后删除末持有者回收物理 `Blob` |
-| `generation_tasks` | [generation_tasks.py](e2e/suites/generation_tasks.py) | `()`（跨平台） | `main.go` 生产装配（先注册后加载 `providers.json`）最小冒烟：图/视/音（动态音色 `e2e-voice-1` 请求校验与可播放）与 `openai_chat` 文本流、1 轮流式主动停止 `keep`、强杀双进程重启恢复（续查归档不重提、过期 `404` 反馈并重提、同步直出中断续下归档）与损坏冷启只读保护态挂起（经设置页保护提示校验未发新请求并在 `ReloadProviders` 后接续归档） |
+| `generation_tasks` | [generation_tasks.py](e2e/suites/generation_tasks.py) | `()`（跨平台） | `cmd/kurobako/main.go` 生产装配（先注册后加载 `providers.json`）最小冒烟：图/视/音（动态音色 `e2e-voice-1` 请求校验与可播放）与 `openai_chat` 文本流、1 轮流式主动停止取消并保留原正文、强杀双进程重启恢复（续查归档不重提、过期 `404` 反馈并重提、同步直出中断续下归档）与损坏冷启只读保护态挂起（经设置页保护提示校验未发新请求并在 `ReloadProviders` 后接续归档） |
 | `versions_and_viewer` | [versions_and_viewer.py](e2e/suites/versions_and_viewer.py) | `(CAP_TRUSTED_INPUT,)` | 多版本音频抽屉试听与主卡抢占、版本切换应用配置与面板/回执撤销重做、经 [version_branch_flow.py](e2e/version_branch_flow.py) 执行的图片版本条真实指针拖出独立节点、查看器元数据跳过已删参考应用、定点 `elementFromPoint` 检查与双进程重启持久化 |
 | `image_editing` | [image_editing.py](e2e/suites/image_editing.py) | `(CAP_TRUSTED_INPUT,)` | 单进程 `1280×860` 共享画布闭环，经 [image_editor_helpers.py](e2e/image_editor_helpers.py) 覆盖共用图片编辑视口 CORS 缓存重加载（`Vary: Origin`）、裁剪（唯一 `1200ms + 150ms` 隐藏回显探针、唯一舞台右键顺序/`Escape` 与第 1 张裁剪撤重、衍生来源抽屉）、经 [image_annotate_flow.py](e2e/image_annotate_flow.py) 执行的 1 笔涂鸦与中文多行文字烧录/Alpha 保留、经 [image_angle_flow.py](e2e/image_angle_flow.py) 执行的 3D 视角工作台拖拽球台与结构化提示词请求，以及假 MiniMax `MiniMax-H3-Image` 局部重绘主干与「生成信息」抽屉 |
 | `video_editing` | [video_editing.py](e2e/suites/video_editing.py) | `(CAP_TRUSTED_INPUT, CAP_FONTCONFIG)` | 经 [media_editor_helpers.py](e2e/media_editor_helpers.py) 覆盖视频抽帧、统一视频工作台 `VideoEditorModal` 5 项工具、独立 `AudioFadeModal` 与单一 `en 860×560` 窄视口烟测（顺序切换 5 个工具 tab 与 `AudioFadeModal`，均跑 `assert_no_cjk`、`assert_layout_clean` 与 `elementFromPoint` 命中检查）：（1）视频抽帧（`Node Action Bar` 与历史 V1 大查看器双入口、受管磁盘 PNG 与 `Ctrl+Z`/`Ctrl+Shift+Z` 撤重）；（2）经 [video_trim_flow.py](e2e/video_trim_flow.py) 执行截取视频片段（历史 V1 查看器双入口、45s 压力样本实时进度/源节点不锁/退出确认拦截/取消零残留、25s 720p 异步转码期间撤销+落盘后重做栈完好与精简来源抽屉）；（3）经 [audio_fade_flow.py](e2e/audio_fade_flow.py) 执行音频淡入淡出（大查看器双入口、起播与中段 `audio.volume` 增益上升、1 次 WAV 导出落盘与开头/中段/结尾 3 段 RMS 校验）；（4）经 [video_speed_flow.py](e2e/video_speed_flow.py) 执行视频变速倒放（空视频隐藏入口与 1 次 `reverse 1×` 同步提交落盘、DB 衍生/时长/音轨、`canvas-notice` 聚焦与 `<video>` 可播放）；（5）经 [video_mux_flow.py](e2e/video_mux_flow.py) 执行合入新音轨（混音提交、双来源「来源信息」抽屉与 `SourcePreviewDialog` 真实音视频播放/拖动预览）；（6）经 [video_overlay_text_flow.py](e2e/video_overlay_text_flow.py) 执行叠加标题与字幕（`fontconfig` 默认中文字体核验、1 条 28 字无空格中文长句 2 行均衡折行预览 vs 烧录 MP4 `t=1.5s` 解码帧坐标与行数对照）；（7）经 [video_watermark_flow.py](e2e/video_watermark_flow.py) 执行图片水印（非方形像素 `SAR 64:45` `360×288 → 512×288` + 非居中 `top_left` 预览 DOM vs 烧录包围盒对照与全局库原子复用 1 条 `project_assets` SQL 断言）；（8）工作台内跨工具切换与未保存切换/退出拦截 |
 | `a11y_and_motion` | [a11y_and_motion.py](e2e/suites/a11y_and_motion.py) | `(CAP_TRUSTED_INPUT,)` | 单进程 `run_in_desktop` 闭环：首页 `RemoteDesktop` 可信 Tab 与 `Shift+F10` 焦点归还、未保存弹窗模态切换、`zoom-fit` 指针无环 vs Tab 显环，以及直接导入亮/暗 PNG 的查看器舞台 `sample_stage_edge` 原生蓝色焦点环防泄漏 |
 | `i18n` | [i18n.py](e2e/suites/i18n.py) | `(CAP_TRUSTED_INPUT, CAP_LINUX_TRAY)` | 4 次冷启闭环：`en` 核心界面烟测、单复数退出载荷、活跃任务阻断删项目内联反馈与 1 次真实 `RemoteDesktopSession` 原生退出弹窗 Esc 取消；`en-XA` 核心界面烟测（均执行 `assert_no_cjk`、委托 [dom_physical_audit.py](e2e/dom_physical_audit.py) 的 3 条通用物理规则与 `assert_controls_clickable` 定点命中检查）；以及清除 `MYGO_LOCALE` 的 `zh-Hans`/系统语言双启动跨重启持久化与托盘热重建 |
+| `agent_cli` | [agent_cli.py](e2e/suites/agent_cli.py) | `()`（跨平台；非 POSIX 跳过 `control_json_mode_0600`） | 单生命周期 5 步最小接线闭环（隔离 `KUROBAKO_DATA_DIR` 且 CLI 不继承 `MYGO_AUTOMATION`，Windows 使用伴生 `bin/kurobako.exe`）：离线 `status`/`skill`/`discover` 分流、真实 WebView `active_workspace` 活选区 Pull、`node create → node update → node ref add → node submit --wait` 无刷新零抢焦点协同与真实只读产物路径、关窗隐藏态在线不弹窗及远端媒体任务 `task wait` 退出唤醒返回 `desktop_shutting_down`（退出码 `3`） |
 
-独立子入口 `single-instance` 由根目录 Go 集成测试 `go test -run TestSingleInstanceDesktopProcesses -count=1 .`（见 [main_linux_test.go](../main_linux_test.go)）调用，传入构建二进制与短路径 `--temp-root`，验证同数据目录二次启动激活既有窗口、锁文件不可写启动失败、不同数据目录并发运行、退出保存失败恢复窗口与 IPC、退出落盘屏障 SQLite 一致性及同目录重启恢复
+独立子入口 `single-instance` 由 Go 集成测试 `go test -run TestSingleInstanceDesktopProcesses -count=1 ./cmd/kurobako`（见 [cmd/kurobako/main_linux_test.go](../cmd/kurobako/main_linux_test.go)）调用，传入构建二进制与短路径 `--temp-root`，验证同数据目录二次启动激活既有窗口、锁文件不可写启动失败、不同数据目录并发运行、退出保存失败恢复窗口与 IPC、退出落盘屏障 SQLite 一致性及同目录重启恢复
 
 ## 共享 E2E 基座
 
@@ -49,7 +51,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 
 | 模块 | 核心职责 |
 | --- | --- |
-| [harness.py](e2e/harness.py) | 跨平台桌面会话管理（Linux 隔离 D-Bus / `StatusNotifierWatcher` / 无头 `mutter` / PipeWire 虚拟音频；macOS 与 Windows 直启隔离用户数据目录 `KUROBAKO_USER_DATA_DIR`）、显式平台能力标签与防遗漏跳过记录、`MYGO_AUTOMATION` 客户端、`AppSession`、同桌面多场景隔离复用（`make_scenario_env`、`run_in_desktop`）、双进程编排 `run_two_phase_suite`、托盘菜单标签查询 `tray_menu_labels`、托盘恢复 `restore_from_tray(pid, ...)`、`short_temp_dir`（校验 `sockaddr_un` 108 字节上限）与 `capture_scene`/`capture_visual`；构建与启动打包应用时显式剥离测试侧 `MYGO_NATIVE_SQLITECORE`，`make_app_env` 默认注入 `MYGO_LOCALE=zh-Hans` 并允许通过 `extra` 或 `env_overrides` 单用例覆盖 |
+| [harness.py](e2e/harness.py) | 跨平台桌面会话管理（Linux 隔离 D-Bus / `StatusNotifierWatcher` / 无头 `mutter` / PipeWire 虚拟音频；macOS 与 Windows 直启隔离用户数据目录 `KUROBAKO_DATA_DIR`）、显式平台能力标签与防遗漏跳过记录、`MYGO_AUTOMATION` 客户端、`AppSession`、同桌面多场景隔离复用（`make_scenario_env`、`run_in_desktop`）、双进程编排 `run_two_phase_suite`、托盘菜单标签查询 `tray_menu_labels`、托盘恢复 `restore_from_tray(pid, ...)`、`short_temp_dir`（校验 `sockaddr_un` 108 字节上限）与 `capture_scene`/`capture_visual`；构建与启动打包应用时显式剥离测试侧 `MYGO_NATIVE_SQLITECORE`，`make_app_env` 默认注入 `MYGO_LOCALE=zh-Hans` 并允许通过 `extra` 或 `env_overrides` 单用例覆盖 |
 | [dom.py](e2e/dom.py) | 统一 DOM 查询、表单输入、ReactFlow 与 Tiptap 交互、右键菜单、文件拖放、跨 WebKit/WebView2 原生文件对话框页面层桩（`MYGO_BRIDGE_JS`）与 `window.mygo.call` 只读断言原语 |
 | [dom_physical_audit.py](e2e/dom_physical_audit.py) | 纯物理 DOM 损坏审计探针与定点可点击命中测试：`PHYSICAL_DOM_AUDIT_JS` 与 `assert_physical_dom_health` 仅检查 3 条通用物理规则（`viewport-overflow`、`accessible-name`、`hard-clipped-control` 排除 ellipsis 与 `-webkit-line-clamp`）；另提供基于 `elementFromPoint` 的 `assert_controls_clickable` 检查关键控件可见、在视口内且中心点未被遮挡 |
 | [fake_provider.py](e2e/fake_provider.py) | 并发安全的本地回环 `FakeProviderServer`，统一提供 MiniMax V1/V2 全媒体与 `/v1/files/upload` 预上传/下载路由、`H3-Image` 图像及 `/v1/images/edits` 局部重绘双图红罩校验与特征色输出覆写、音频动态音色、模型与音色发现及断网/刷新故障、OpenAI Chat / OpenAI Responses / Anthropic Messages / Google Gemini 4 套可控慢速 SSE 流式（含思考增量）与 HTTP 中断注入 |
@@ -81,7 +83,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | [i18n_checks.py](e2e/i18n_checks.py) | 共享多语言扫描原语与项目卡片查询辅助：导出 `assert_no_cjk`、委托 `dom_physical_audit.assert_physical_dom_health` 的 `assert_layout_clean`，以及 `wait_card_id_by_title` / `wait_card_titles` |
 | [db.py](e2e/db.py) | 只读 URI 模式 SQLite 断言（`connect_readonly`、`query_readonly`）与可控保存失败触发器/夹具注入 |
 
-界面状态变更通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、生成面板、设置大模态与供应商页、任务列表、资源库与键盘快捷键驱动；`window.mygo.call` 与只读 SQLite 仅用于状态断言及少数前置条件准备。全部套件走 `main.go` 生产启动装配（先注册后加载 `providers.json`），供应商、模型绑定与保护态通过 `Generation.CreateProvider` / `GetProvidersState` / `GetRegistryCatalog` 等公开操作配合回环 `FakeProviderServer` 构造，其中 `i18n` 以 `MYGO_LOCALE` 覆盖 `en` 与 `en-XA` 核心烟测，并清除 `MYGO_LOCALE` 验收 `zh-Hans`/系统语言跨重启持久化
+界面状态变更通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、生成面板、设置大模态与供应商页、任务列表、资源库与键盘快捷键驱动；`window.mygo.call` 与只读 SQLite 仅用于状态断言及少数前置条件准备。全部套件走 `cmd/kurobako/main.go` 生产启动装配（先注册后加载 `providers.json`），供应商、模型绑定与保护态通过 `Generation.CreateProvider` / `GetProvidersState` / `GetRegistryCatalog` 等公开操作配合回环 `FakeProviderServer` 构造，其中 `i18n` 以 `MYGO_LOCALE` 覆盖 `en` 与 `en-XA` 核心烟测，并清除 `MYGO_LOCALE` 验收 `zh-Hans`/系统语言跨重启持久化
 
 ## 桌面端到端验证
 
@@ -170,10 +172,10 @@ python3 scripts/smoke-mygo-dev.py
 
 ```sh
 python3 scripts/reset-dev-data.py --dry-run   # 仅预览将清理的受管条目与保留项
-python3 scripts/reset-dev-data.py             # 清空本机 Kurobako 受管数据
+python3 scripts/reset-dev-data.py             # 清空本机 Kurobako Dev 受管数据
 ```
 
-[reset-dev-data.py](reset-dev-data.py) 仅支持 Linux，严格对齐 Go `os.UserConfigDir()` 与 `mygo.App.SetName("Kurobako")`（`${XDG_CONFIG_HOME:-~/.config}/Kurobako`），并拒绝相对或受保护配置根；全流程基于 `openat2(RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV)` 固定目录句柄与白名单受管条目执行（仅删除数据库、受管 `media/` 与供应商配置/缓存，保留用户无关文件），清理前通过非阻塞排他 `flock` 锁定并永久保留 `kurobako.lock` 与数据根目录以维持 [single_instance.go](../internal/platform/single_instance.go) 的单实例不变量，避免在生产代码中编写旧版清扫分支
+[reset-dev-data.py](reset-dev-data.py) 仅支持 Linux，严格对齐 Go `os.UserConfigDir()` 与 `mygo dev` 开发态数据目录（`${XDG_CONFIG_HOME:-~/.config}/Kurobako Dev`），并拒绝相对或受保护配置根；全流程基于 `openat2(RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV)` 固定目录句柄与白名单受管条目执行（仅删除数据库、受管 `media/` 与供应商配置/缓存，保留用户无关文件），清理前通过非阻塞排他 `flock` 锁定并永久保留 `kurobako.lock` 与数据根目录以维持 [single_instance.go](../internal/platform/single_instance.go) 的单实例不变量，避免在生产代码中编写旧版清扫分支
 
 ## ocr 隔离运行
 

@@ -65,6 +65,57 @@ type NodeLayout struct {
 	ZIndex int     `json:"z_index"`
 }
 
+type CanvasNodePlacement struct {
+	ID      string  `json:"id"`
+	X       float64 `json:"x"`
+	Y       float64 `json:"y"`
+	Width   float64 `json:"width"`
+	Height  float64 `json:"height"`
+	ZIndex  int     `json:"z_index"`
+	GroupID string  `json:"group_id,omitempty"`
+}
+
+func (service *Service) GetCanvasNodePlacement(ctx context.Context, projectID, nodeID string) (CanvasNodePlacement, bool, error) {
+	var (
+		placement CanvasNodePlacement
+		found     bool
+	)
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		rows, queryErr := service.store.Query(ctx,
+			`SELECT node_id,x,y,width,height,z_index,COALESCE(group_id,'') FROM canvas_nodes
+				WHERE project_id=? AND node_id=?`,
+			projectID, nodeID,
+		)
+		if queryErr != nil {
+			return queryErr
+		}
+		if len(rows.Values) == 0 {
+			return nil
+		}
+		row := rows.Values[0]
+		zIndex, zErr := canvasZIndex(row[5])
+		if zErr != nil {
+			return zErr
+		}
+		groupID, gErr := rowString(row[6])
+		if gErr != nil {
+			return gErr
+		}
+		placement = CanvasNodePlacement{
+			ID:      row[0].(string),
+			X:       row[1].(float64),
+			Y:       row[2].(float64),
+			Width:   row[3].(float64),
+			Height:  row[4].(float64),
+			ZIndex:  zIndex,
+			GroupID: groupID,
+		}
+		found = true
+		return nil
+	})
+	return placement, found, err
+}
+
 // NodeLayoutUpdate 不含 z_index，确保单节点缩放或恢复不会改变叠放层级
 type NodeLayoutUpdate struct {
 	ID     string  `json:"id"`

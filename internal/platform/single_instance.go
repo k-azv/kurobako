@@ -14,17 +14,16 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/k-azv/kurobako/internal/controlwire"
 )
 
 const (
-	singleInstanceFileName = "kurobako.lock"
-	activationRetryWindow  = 2500 * time.Millisecond
-	activationRetryDelay   = 20 * time.Millisecond
-	activationDialTimeout  = 300 * time.Millisecond
-	activationIOTimeout    = 750 * time.Millisecond
+	activationRetryWindow = 2500 * time.Millisecond
+	activationRetryDelay  = 20 * time.Millisecond
+	activationDialTimeout = 300 * time.Millisecond
+	activationIOTimeout   = 750 * time.Millisecond
 )
-
-var errLockUnavailable = errors.New("platform: instance lock unavailable")
 
 type instanceEndpoint struct {
 	Addr  string `json:"addr"`
@@ -42,16 +41,10 @@ type SingleInstance struct {
 }
 
 func AcquireSingleInstance(dataDir string, onActivate func()) (*SingleInstance, bool, error) {
-	if strings.TrimSpace(dataDir) == "" {
-		return nil, false, errors.New("platform: data directory is required")
+	if err := controlwire.EnsurePrivateDir(dataDir); err != nil {
+		return nil, false, fmt.Errorf("platform: %w", err)
 	}
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		return nil, false, fmt.Errorf("platform: create data directory: %w", err)
-	}
-	if err := os.Chmod(dataDir, 0o700); err != nil {
-		return nil, false, fmt.Errorf("platform: secure data directory: %w", err)
-	}
-	lockPath := filepath.Join(dataDir, singleInstanceFileName)
+	lockPath := filepath.Join(dataDir, controlwire.LockFileName)
 	deadline := time.Now().Add(activationRetryWindow)
 	var activationErr error
 	for {
@@ -59,18 +52,18 @@ func AcquireSingleInstance(dataDir string, onActivate func()) (*SingleInstance, 
 		if err != nil {
 			return nil, false, fmt.Errorf("platform: open instance lock: %w", err)
 		}
-		lockErr := lockFile(file)
+		lockErr := controlwire.LockFile(file)
 		if lockErr == nil {
 			instance, err := initializeSingleInstance(file, onActivate)
 			if err != nil {
-				_ = unlockFile(file)
+				_ = controlwire.UnlockFile(file)
 				_ = file.Close()
 				return nil, false, err
 			}
 			return instance, true, nil
 		}
 		_ = file.Close()
-		if !errors.Is(lockErr, errLockUnavailable) {
+		if !errors.Is(lockErr, controlwire.ErrLockUnavailable) {
 			return nil, false, lockErr
 		}
 		activationErr = activateInstance(lockPath)
@@ -197,7 +190,7 @@ func (instance *SingleInstance) Close() error {
 		if errors.Is(listenerErr, net.ErrClosed) {
 			listenerErr = nil
 		}
-		unlockErr := unlockFile(instance.file)
+		unlockErr := controlwire.UnlockFile(instance.file)
 		fileErr := instance.file.Close()
 		instance.closeErr = errors.Join(listenerErr, unlockErr, fileErr)
 	})

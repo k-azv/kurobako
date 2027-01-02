@@ -245,7 +245,7 @@ describe("canvas nodes and focus handoff regressions", () => {
             nodes: CanvasNode[];
           };
         }
-        if (method === "Projects.CreateCanvasNode") {
+        if (method === "Projects.CreateCanvasNodeAuto") {
           const created = makeCanvasNode({
             node: { id: "node-1", project_id: project.id, type: String(args[1]), name: "文本 1" },
           });

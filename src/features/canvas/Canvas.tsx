@@ -742,6 +742,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     onVersionApplyError: configOverwriteUi.onVersionApplyError,
     onClearVersionApplyError: configOverwriteUi.clearNodeVersionApplyError,
     allocateCommitSeq: configOverwriteUi.allocateCommitSeq,
+    focusNode,
   });
 
   const nodeActions = createCanvasNodeActions({

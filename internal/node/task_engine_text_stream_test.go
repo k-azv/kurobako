@@ -433,7 +433,7 @@ func TestTextStreamBatchSeqAndAttachInterleavings(t *testing.T) {
 		}
 		snapshot := f.catalog.AttachTextTaskStream(task.ID)
 		if snapshot.Attached || snapshot.TaskID != task.ID || snapshot.Phase != generation.TextStreamPhaseClosed ||
-			snapshot.SnapshotSeq != 0 || snapshot.Text != "" || snapshot.Reasoning != "" || snapshot.FrozenText != "" {
+			snapshot.SnapshotSeq != 0 || snapshot.Text != "" || snapshot.Reasoning != "" {
 			t.Fatalf("late snapshot = %#v", snapshot)
 		}
 	})
@@ -777,7 +777,7 @@ func TestTextStreamConcurrentAttachSafe(t *testing.T) {
 			default:
 				snapshot := f.catalog.AttachTextTaskStream(task.ID)
 				if snapshot.Attached {
-					if snapshot.Phase != generation.TextStreamPhaseStreaming && snapshot.Phase != generation.TextStreamPhaseAwaitingDecision {
+					if snapshot.Phase != generation.TextStreamPhaseStreaming {
 						panic("unexpected attached phase")
 					}
 					if snapshot.SnapshotSeq == 0 && (snapshot.Text != "" || snapshot.Reasoning != "") {

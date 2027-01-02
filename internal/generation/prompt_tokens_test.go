@@ -57,6 +57,100 @@ func TestPromptTokenHelpers(t *testing.T) {
 	}
 }
 
+func TestPromptTokenCodecRoundtripAndErrors(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		tokens []generation.PromptToken
+		want   string
+	}{
+		{
+			name:   "empty",
+			tokens: nil,
+			want:   "",
+		},
+		{
+			name: "plain_and_windows_backslashes",
+			tokens: []generation.PromptToken{
+				{Type: generation.PromptTokenTypeText, Text: `C:\Users\demo\file.png`},
+			},
+			want: `C:\Users\demo\file.png`,
+		},
+		{
+			name: "ref_and_text",
+			tokens: []generation.PromptToken{
+				{Type: generation.PromptTokenTypeText, Text: "参考 "},
+				{Type: generation.PromptTokenTypeRef, SlotID: "slot_1"},
+				{Type: generation.PromptTokenTypeText, Text: " 构图"},
+			},
+			want: "参考 @{slot_1} 构图",
+		},
+		{
+			name: "literal_at_brace_escaped",
+			tokens: []generation.PromptToken{
+				{Type: generation.PromptTokenTypeText, Text: "literal @{not_a_ref} end"},
+			},
+			want: `literal \@{not_a_ref} end`,
+		},
+		{
+			name: "literal_backslash_before_at_brace_escaped",
+			tokens: []generation.PromptToken{
+				{Type: generation.PromptTokenTypeText, Text: `keep \@{literal} here`},
+			},
+			want: `keep \\\@{literal} here`,
+		},
+		{
+			name: "trailing_backslash_before_ref",
+			tokens: []generation.PromptToken{
+				{Type: generation.PromptTokenTypeText, Text: `dir\`},
+				{Type: generation.PromptTokenTypeRef, SlotID: "slot_2"},
+			},
+			want: `dir\\@{slot_2}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			formatted := generation.FormatPromptTokens(tc.tokens)
+			if formatted != tc.want {
+				t.Fatalf("FormatPromptTokens() = %q, want %q", formatted, tc.want)
+			}
+			parsed, err := generation.ParsePromptTokens(formatted)
+			if err != nil {
+				t.Fatalf("ParsePromptTokens(%q) unexpected error: %v", formatted, err)
+			}
+			wantTokens := tc.tokens
+			if wantTokens == nil {
+				wantTokens = []generation.PromptToken{}
+			}
+			if !generation.PromptTokensEqual(parsed, wantTokens) {
+				t.Fatalf("roundtrip = %#v, want %#v", parsed, wantTokens)
+			}
+		})
+	}
+
+	t.Run("adjacent_escaped_literals_merge", func(t *testing.T) {
+		t.Parallel()
+		parsed, err := generation.ParsePromptTokens(`a \@{x} b \@{y} c`)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := []generation.PromptToken{{Type: generation.PromptTokenTypeText, Text: "a @{x} b @{y} c"}}
+		if !generation.PromptTokensEqual(parsed, want) {
+			t.Fatalf("parsed = %#v, want %#v", parsed, want)
+		}
+	})
+
+	for _, bad := range []string{"@{}", "abc @{unclosed", "bad @{slot id}", "bad @{slot\n1}"} {
+		t.Run("invalid_"+bad, func(t *testing.T) {
+			t.Parallel()
+			if _, err := generation.ParsePromptTokens(bad); err == nil {
+				t.Fatalf("ParsePromptTokens(%q) succeeded, want error", bad)
+			}
+		})
+	}
+}
+
 func TestValidateConfigPromptRefs(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

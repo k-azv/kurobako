@@ -5,4 +5,5 @@ __pycache__/
 /.mygo/
 /.scratch/
 mygo_windows_*.syso
+/resources/windows-*/bin/
 .env

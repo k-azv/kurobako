@@ -58,4 +58,4 @@
 
 - 单域契约与真实 FFmpeg 验证：`CGO_ENABLED=0 go test ./internal/mediajob`
 - 跨平台构建核查：`GOOS=windows CGO_ENABLED=0 go test -c ./internal/mediajob -o /dev/null`
-- 统一任务引擎装配、重试与桌面退出保护见 [internal/app/local_media_retry_test.go](../app/local_media_retry_test.go)、[internal/app/media_jobs_test.go](../app/media_jobs_test.go) 与 [desktop_media_jobs_test.go](../../desktop_media_jobs_test.go)
+- 统一任务引擎装配、重试与桌面退出保护见 [internal/app/local_media_retry_test.go](../app/local_media_retry_test.go)、[internal/app/media_jobs_test.go](../app/media_jobs_test.go) 与 [cmd/kurobako/desktop_media_jobs_test.go](../../cmd/kurobako/desktop_media_jobs_test.go)

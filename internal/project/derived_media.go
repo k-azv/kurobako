@@ -14,6 +14,7 @@ const (
 	derivedNodeGapX          = 36.0
 	derivedNodeGapY          = 24.0
 	derivedNodeMaxRowsPerCol = 6
+	autoNodeGridMaxCols      = 4
 )
 
 type DerivedNodeBounds struct {
@@ -96,6 +97,34 @@ func computeRightSideDerivedPosition(sourceBox derivedCanvasBox, targetSize Canv
 	return maxRight + derivedNodeGapX, baseY
 }
 
+func computeGridAutoPosition(minX, minY, maxBottom float64, targetSize CanvasNodeSize, existingBoxes []derivedCanvasBox) (float64, float64) {
+	stepX := max(targetSize.Width, defaultCanvasNodeWidth) + derivedNodeGapX
+	stepY := targetSize.Height + derivedNodeGapY
+	maxRows := len(existingBoxes) + 2
+
+	for row := range maxRows {
+		candidateY := minY + float64(row)*stepY
+		for col := range autoNodeGridMaxCols {
+			candidateX := minX + float64(col)*stepX
+			candidate := derivedCanvasBox{
+				x: candidateX, y: candidateY,
+				width: targetSize.Width, height: targetSize.Height,
+			}
+			overlaps := false
+			for _, box := range existingBoxes {
+				if derivedBoxesOverlap(candidate, box) {
+					overlaps = true
+					break
+				}
+			}
+			if !overlaps {
+				return candidateX, candidateY
+			}
+		}
+	}
+	return minX, maxBottom + derivedNodeGapY
+}
+
 const derivedCanvasBoxColumnsSQL = `SELECT
 	cn.node_id, cn.x, cn.y, cn.width, cn.height, n.type,
 	COALESCE(b.width, 0), COALESCE(b.height, 0)
@@ -168,31 +197,87 @@ func (service *Service) ResolveDerivedSourceBounds(
 	return DerivedNodeBounds{X: box.x, Y: box.y, Width: box.width, Height: box.height, Valid: true}, true, nil
 }
 
+func (service *Service) loadCanvasBoxesLocked(
+	ctx context.Context,
+	projectID, matchNodeID string,
+) ([]derivedCanvasBox, derivedCanvasBox, bool, error) {
+	rows, err := service.store.Query(ctx, derivedCanvasBoxColumnsSQL+` WHERE cn.project_id = ?`, projectID)
+	if err != nil {
+		return nil, derivedCanvasBox{}, false, err
+	}
+	existingBoxes := make([]derivedCanvasBox, 0, len(rows.Values))
+	var (
+		matchedBox derivedCanvasBox
+		found      bool
+	)
+	for _, row := range rows.Values {
+		nodeID, box, err := decodeDerivedCanvasBoxRow(row)
+		if err != nil {
+			return nil, derivedCanvasBox{}, false, err
+		}
+		existingBoxes = append(existingBoxes, box)
+		if matchNodeID != "" && nodeID == matchNodeID {
+			matchedBox = box
+			found = true
+		}
+	}
+	return existingBoxes, matchedBox, found, nil
+}
+
+// ResolveAutoNodePositionLocked 须在调用方 Store.WithWrite 内执行；
+// 空画布落 (0, 0)，非空无参考节点时以现有节点群包围盒左上角为起点按 4 列网格行优先避让，
+// 指定 nearNodeID 时复用右侧网格避让并在目标缺失时返回 source_node_not_found
+func (service *Service) ResolveAutoNodePositionLocked(
+	ctx context.Context,
+	projectID, nearNodeID, targetKind string,
+	targetBlobWidth, targetBlobHeight int,
+) (float64, float64, error) {
+	existingBoxes, nearBox, foundNear, err := service.loadCanvasBoxesLocked(ctx, projectID, nearNodeID)
+	if err != nil {
+		return 0, 0, err
+	}
+	if nearNodeID != "" && !foundNear {
+		return 0, 0, platform.NewAppError("source_node_not_found", nil)
+	}
+	if len(existingBoxes) == 0 {
+		return 0, 0, nil
+	}
+
+	_, defaultHeight := defaultCanvasNodeDimensions(targetKind)
+	targetSize := fallbackCanvasNodeDisplaySize(
+		targetKind, defaultCanvasNodeWidth, defaultHeight, targetBlobWidth, targetBlobHeight,
+	)
+	if nearNodeID != "" {
+		x, y := computeRightSideDerivedPosition(nearBox, targetSize, existingBoxes)
+		return x, y, nil
+	}
+
+	minX, minY := existingBoxes[0].x, existingBoxes[0].y
+	maxBottom := existingBoxes[0].y + existingBoxes[0].height
+	for _, box := range existingBoxes[1:] {
+		if box.x < minX {
+			minX = box.x
+		}
+		if box.y < minY {
+			minY = box.y
+		}
+		if bottom := box.y + box.height; bottom > maxBottom {
+			maxBottom = bottom
+		}
+	}
+	x, y := computeGridAutoPosition(minX, minY, maxBottom, targetSize, existingBoxes)
+	return x, y, nil
+}
+
 func (service *Service) resolveRightSideDerivedPlacementLocked(
 	ctx context.Context,
 	projectID, sourceNodeID, targetKind string,
 	targetBlobWidth, targetBlobHeight int,
 	sourceBounds DerivedNodeBounds,
 ) (float64, float64, error) {
-	rows, err := service.store.Query(ctx, derivedCanvasBoxColumnsSQL+` WHERE cn.project_id = ?`, projectID)
+	existingBoxes, liveSourceBox, hasLiveSourceBox, err := service.loadCanvasBoxesLocked(ctx, projectID, sourceNodeID)
 	if err != nil {
 		return 0, 0, err
-	}
-	existingBoxes := make([]derivedCanvasBox, 0, len(rows.Values))
-	var (
-		liveSourceBox    derivedCanvasBox
-		hasLiveSourceBox bool
-	)
-	for _, row := range rows.Values {
-		nodeID, box, err := decodeDerivedCanvasBoxRow(row)
-		if err != nil {
-			return 0, 0, err
-		}
-		existingBoxes = append(existingBoxes, box)
-		if sourceNodeID != "" && nodeID == sourceNodeID {
-			liveSourceBox = box
-			hasLiveSourceBox = true
-		}
 	}
 
 	_, defaultHeight := defaultCanvasNodeDimensions(targetKind)

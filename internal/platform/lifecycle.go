@@ -14,6 +14,7 @@ type QuitCoordinator struct {
 	store   *Store
 	changes *Changes
 	save    func(context.Context) error
+	preStop func(context.Context) error
 	closers []io.Closer
 
 	mu   sync.Mutex
@@ -23,6 +24,13 @@ type QuitCoordinator struct {
 
 func NewQuitCoordinator(store *Store, changes *Changes, save func(context.Context) error, closers ...io.Closer) *QuitCoordinator {
 	return &QuitCoordinator{store: store, changes: changes, save: save, closers: closers}
+}
+
+// SetPreStop 注册不可逆退出点（done=true 之后、StopWrites 与 Changes.Close 之前）执行的前置停服钩子
+func (coordinator *QuitCoordinator) SetPreStop(fn func(context.Context) error) {
+	coordinator.mu.Lock()
+	coordinator.preStop = fn
+	coordinator.mu.Unlock()
 }
 
 func (coordinator *QuitCoordinator) Shutdown(ctx context.Context) error {
@@ -37,9 +45,14 @@ func (coordinator *QuitCoordinator) Shutdown(ctx context.Context) error {
 		}
 	}
 	coordinator.done = true
+	var closeErrs []error
+	if coordinator.preStop != nil {
+		if err := coordinator.preStop(ctx); err != nil {
+			closeErrs = append(closeErrs, err)
+		}
+	}
 	coordinator.store.StopWrites()
 	coordinator.changes.Close()
-	var closeErrs []error
 	for _, closer := range coordinator.closers {
 		if closer == nil {
 			continue

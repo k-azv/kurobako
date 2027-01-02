@@ -179,6 +179,9 @@ func TestIDBatchAndChangesAndQuitCoordinator(t *testing.T) {
 	notifications := 0
 	quitChanges.Subscribe(func(platform.Change) { notifications++ })
 	failFirst := true
+	preStopCalled := 0
+	var preStopSawWritable bool
+	var preStopSawChangesOpen bool
 	qc := platform.NewQuitCoordinator(store, quitChanges, func(c context.Context) error {
 		if failFirst {
 			failFirst = false
@@ -187,8 +190,19 @@ func TestIDBatchAndChangesAndQuitCoordinator(t *testing.T) {
 		_, err := store.Transaction(c, []sqlite.Statement{{SQL: "INSERT INTO notes(title) VALUES (?)", Args: []any{"saved"}}})
 		return err
 	})
+	qc.SetPreStop(func(c context.Context) error {
+		preStopCalled++
+		_, err := store.Transaction(c, []sqlite.Statement{{SQL: "INSERT INTO notes(title) VALUES (?)", Args: []any{"prestop"}}})
+		preStopSawWritable = err == nil
+		quitChanges.Publish(platform.Change{Resource: platform.ProjectResource, ID: "p1", Kind: "prestop"})
+		preStopSawChangesOpen = notifications == 1
+		return nil
+	})
 	if err := qc.Shutdown(ctx); !errors.Is(err, platform.ErrQuitSaveFailed) {
 		t.Fatalf("shutdown = %v, want ErrQuitSaveFailed", err)
+	}
+	if preStopCalled != 0 {
+		t.Fatalf("preStop ran after failed save: %d", preStopCalled)
 	}
 	if _, err := store.Transaction(ctx, []sqlite.Statement{{SQL: "INSERT INTO notes(title) VALUES (?)", Args: []any{"writable"}}}); err != nil {
 		t.Fatalf("write after failed shutdown = %v", err)
@@ -196,11 +210,14 @@ func TestIDBatchAndChangesAndQuitCoordinator(t *testing.T) {
 	if err := qc.Shutdown(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if preStopCalled != 1 || !preStopSawWritable || !preStopSawChangesOpen {
+		t.Fatalf("preStop order invalid: called=%d writable=%v changesOpen=%v", preStopCalled, preStopSawWritable, preStopSawChangesOpen)
+	}
 	if _, err := store.Transaction(ctx, []sqlite.Statement{{SQL: "INSERT INTO notes(title) VALUES (?)", Args: []any{"late"}}}); !errors.Is(err, platform.ErrWritesStopped) {
 		t.Fatalf("write after shutdown = %v, want ErrWritesStopped", err)
 	}
 	quitChanges.Publish(platform.Change{Resource: platform.ProjectResource, ID: "p1", Kind: "updated"})
-	if notifications != 0 {
-		t.Fatalf("notifications after close = %d, want 0", notifications)
+	if notifications != 1 {
+		t.Fatalf("notifications after close = %d, want 1 (only preStop)", notifications)
 	}
 }

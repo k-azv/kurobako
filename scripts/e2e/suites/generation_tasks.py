@@ -1,4 +1,4 @@
-"""域 6 桌面 E2E：最小生产装配冒烟（图/视/音/LLM 流式）、停止裁决 keep、重启恢复与保护态挂起"""
+"""域 6 桌面 E2E：最小生产装配冒烟（图/视/音/LLM 流式）、停止取消保原正文、重启恢复与保护态挂起"""
 
 from __future__ import annotations
 
@@ -260,33 +260,29 @@ def _smoke_media_and_llm(
     close_config(automation)
 
 
-def _flow_text_stop_keep(automation: Automation, fake: FakeProviderServer, providers: dict[str, Any], nodes: dict[str, Any]) -> None:
-    """流式文本停止裁决保留 1 轮 keep：冻结正文与实时一致、解锁落盘、重查重启后仍在"""
+def _flow_text_stop_cancel(automation: Automation, fake: FakeProviderServer, providers: dict[str, Any], nodes: dict[str, Any]) -> None:
+    """流式文本中途停止：直接取消、不弹二选一确认窗口、丢弃未完成内容、保持原有正文并解锁"""
     nid, project_id = nodes["stop_text"], nodes["project"]
     open_config(automation, nid)
     choose_model(automation, providers["chat"]["id"], "e2e-chat")
     fake.arm_text_stream_gate()
     try:
         _set_prompt_and_wait(automation, nid, "可控慢速 带思考 慢速保留")
-        task = _submit_task(automation, project_id, nid, "stop keep")
-        assert fake.stream_paused.wait(15), "stop keep slow stream did not pause"
-        _wait_task_id(automation, project_id, task["id"], lambda t: t["status"] == "running", "stop keep running")
+        task = _submit_task(automation, project_id, nid, "stop cancel")
+        assert fake.stream_paused.wait(15), "stop cancel slow stream did not pause"
+        _wait_task_id(automation, project_id, task["id"], lambda t: t["status"] == "running", "stop cancel running")
         wait_for(
             automation,
             f"const p=document.querySelector('[data-id=\"{nid}\"] .markdown-preview');return Boolean(p)&&(p.textContent??'').includes('慢速保留');",
-            "stop keep live body",
+            "stop cancel live body",
         )
-        wait_selector(automation, "[data-testid=dock-task-action-stop]", "stop keep button")
+        wait_selector(automation, "[data-testid=dock-task-action-stop]", "stop cancel button")
         click(automation, "[data-testid=dock-task-action-stop]")
-        wait_selector(automation, "[data-testid=text-stop-decision-dialog]", "stop keep dialog")
-        preview = text_of(automation, "[data-testid=text-stop-decision-preview]")
-        assert preview == "慢速保留", preview
-        click(automation, "[data-testid=text-stop-decision-keep]")
-        wait_selector(automation, "[data-testid=text-stop-decision-dialog]", "stop keep dialog close", absent=True)
-        done = _wait_task_id(automation, project_id, task["id"], lambda t: t["status"] == "cancelled", "stop keep cancelled")
+        done = _wait_task_id(automation, project_id, task["id"], lambda t: t["status"] == "cancelled", "stop cancel cancelled")
         assert done["id"] == task["id"]
+        wait_selector(automation, "[data-testid=text-stop-decision-dialog]", "stop decision dialog absent", absent=True)
         wait_node_lock(automation, nid, locked=False)
-        wait_until(lambda: get_node(automation, nid)["text_body"] == "慢速保留", "keep persists partial body")
+        wait_until(lambda: get_node(automation, nid)["text_body"] == "原有文本正文", "stop cancel keeps original body")
     finally:
         fake.release_text_stream_gate()
     close_config(automation)
@@ -376,7 +372,7 @@ def _first_phase(
     nodes["project"] = project_id
 
     _smoke_media_and_llm(automation, fake, providers, nodes)
-    _flow_text_stop_keep(automation, fake, providers, nodes)
+    _flow_text_stop_cancel(automation, fake, providers, nodes)
 
     ra = _queue_restart_v2(automation, fake, providers, nodes, "restart_a", "重启接回")
     rb = _queue_restart_v2(automation, fake, providers, nodes, "restart_b", "重启过期")
@@ -457,9 +453,9 @@ def _restart_phase(
     assert get_node(automation, ds["node"])["current_asset_id"] == direct_versions[0]["output_asset_id"]
     assert fake.direct_download_attempts >= 2, fake.direct_download_attempts
 
-    # 4. 验证流式停止 keep 与 LLM 冒烟正文跨重启仍在
+    # 4. 验证流式停止取消保留原正文与 LLM 冒烟正文跨重启仍在
     assert get_node(automation, state["text_node"])["text_body"] == "第一版正文"
-    assert get_node(automation, state["stop_text"])["text_body"] == "慢速保留"
+    assert get_node(automation, state["stop_text"])["text_body"] == "原有文本正文"
 
     protect = _queue_protected_task(
         automation,

@@ -15,7 +15,6 @@ import { Surface } from "@/components/ui/surface";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { TaskAbandonDialog } from "@/components/tasks/TaskAbandonDialog";
-import { TextStopDecisionDialog } from "@/components/tasks/TextStopDecisionDialog";
 import { api, formatApiError, type Project, type TaskStatus, type Viewport } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import { activeMessages, useLocale } from "@/lib/i18n";
@@ -32,6 +31,7 @@ import type {
 } from "@/components/shared/workspaceContracts";
 import { AudioFadeModal } from "@/features/audio-editor/AudioFadeModal";
 import { Canvas, type CanvasHandle } from "@/features/canvas/Canvas";
+import { canvasStore } from "@/features/canvas/canvasStore";
 import { CanvasViewControls } from "@/features/canvas/CanvasViewControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ImageAnnotateModal } from "@/features/image-editor/ImageAnnotateModal";
@@ -49,9 +49,18 @@ import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 import { TaskListPopover } from "./TaskListPopover";
 import { useWorkspaceTasks, type WorkspaceTasksResult } from "./useWorkspaceTasks";
 
+interface ActiveWorkspaceSnapshot {
+  readonly project_id: string;
+  readonly selected_node_ids: string[];
+  readonly selected_group_id: string | null;
+  readonly viewport_center: { readonly x: number; readonly y: number };
+  readonly zoom: number;
+}
+
 declare global {
   interface Window {
     kurobakoFlushPending?: () => Promise<void>;
+    kurobakoGetActiveWorkspace?: () => ActiveWorkspaceSnapshot | null;
   }
 }
 
@@ -390,6 +399,41 @@ function WorkspaceContent({
     liveViewportRef.current = save.viewport;
   }
 
+  useEffect(() => {
+    window.kurobakoGetActiveWorkspace = () => {
+      const viewport = liveViewportRef.current;
+      if (
+        !Number.isFinite(viewport.x) ||
+        !Number.isFinite(viewport.y) ||
+        !Number.isFinite(viewport.zoom) ||
+        viewport.zoom <= 0
+      ) {
+        return null;
+      }
+      const state = canvasStore.getState();
+      const selectedGroupID = state.selectedGroupID ?? null;
+      const selectedNodeIDs = selectedGroupID
+        ? []
+        : state.nodes.filter((node) => node.selected).map((node) => node.id);
+      const rect = workspaceRef.current?.getBoundingClientRect();
+      const width = rect && rect.width > 0 ? rect.width : window.innerWidth;
+      const height = rect && rect.height > 0 ? rect.height : window.innerHeight;
+      return {
+        project_id: project.id,
+        selected_node_ids: selectedNodeIDs,
+        selected_group_id: selectedGroupID,
+        viewport_center: {
+          x: (width / 2 - viewport.x) / viewport.zoom,
+          y: (height / 2 - viewport.y) / viewport.zoom,
+        },
+        zoom: viewport.zoom,
+      };
+    };
+    return () => {
+      delete window.kurobakoGetActiveWorkspace;
+    };
+  }, [project.id]);
+
   const tasks = useWorkspaceTasks({
     projectID: project.id,
     setTaskListOpen,
@@ -514,13 +558,6 @@ function WorkspaceContent({
         onClose={tasks.closeAbandonDialog}
         onRefresh={tasks.refreshAbandonTarget}
         onConfirm={tasks.confirmAbandonTarget}
-      />
-
-      <TextStopDecisionDialog
-        open={tasks.stopDecision !== null}
-        task={tasks.stopDecision?.task ?? null}
-        frozenText={tasks.stopDecision?.frozenText ?? ""}
-        onResolve={tasks.resolveStopDecision}
       />
     </main>
   );

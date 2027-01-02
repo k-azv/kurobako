@@ -231,7 +231,7 @@ def verify_canvas_redo_shortcuts(
     wait_for(
         automation,
         f"const c=await window.mygo.call('Projects.GetCanvas',{json.dumps(project)}),e=c.nodes.find(v=>v.node.id==={json.dumps(node_id)});"
-        f"return Boolean(e)&&Math.abs(e.x-{after_drag_entry['x']})<0.01&&Math.abs(e.y-{after_drag_entry['y']})<0.01&&e.z_index==={after_drag_entry['z_index']};",
+        f"return Boolean(e)&&Math.abs(e.x-({after_drag_entry['x']}))<0.01&&Math.abs(e.y-({after_drag_entry['y']}))<0.01&&e.z_index==={after_drag_entry['z_index']};",
         "Ctrl+Shift+Z redo restores dragged position",
     )
     wait_clickable_undo_notice(automation, f"已重做：{node_name} · 移动节点", "redo Ctrl+Shift+Z notice")
@@ -239,7 +239,7 @@ def verify_canvas_redo_shortcuts(
     wait_for(
         automation,
         f"const c=await window.mygo.call('Projects.GetCanvas',{json.dumps(project)}),e=c.nodes.find(v=>v.node.id==={json.dumps(node_id)});"
-        f"return Boolean(e)&&Math.abs(e.x-{before_drag_entry['x']})<0.01&&Math.abs(e.y-{before_drag_entry['y']})<0.01;",
+        f"return Boolean(e)&&Math.abs(e.x-({before_drag_entry['x']}))<0.01&&Math.abs(e.y-({before_drag_entry['y']}))<0.01;",
         "Ctrl+Z restores pre-redo state",
     )
     dom.flush_pending(automation)

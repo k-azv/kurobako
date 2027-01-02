@@ -64,11 +64,9 @@ import { useCanvasBubbleShortcuts } from "./canvasShortcuts";
 import { canvasStore, type CanvasTextSaver } from "./canvasStore";
 import { effectiveCanvasToolMode } from "./canvasToolMode";
 import { previewSavedPromptConfig } from "./configOverwritePreview";
-import { resolveCanvasNodeBounds, resolveNodeDisplaySize } from "./nodeGeometry";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import {
   createCanvasNodeFromProjectAsset,
-  defaultNodePlacement,
   isNodeKind,
   mediaNodeOffset,
   visibleCanvasCenter,
@@ -171,6 +169,10 @@ export interface CreateCanvasAssetActionsInput {
   onVersionApplyError?: (error: VersionApplyError) => void;
   onClearVersionApplyError?: (nodeID: string) => void;
   allocateCommitSeq?: () => number;
+  focusNode?: (
+    nodeID: string,
+    options?: { openConfig?: boolean; allowRecordFallback?: boolean },
+  ) => boolean;
 }
 
 export interface CanvasAssetActionsResult {
@@ -217,39 +219,27 @@ export function createCanvasAssetActions(
 ): CanvasAssetActionsResult {
   const { setMenu, run, flow, canvas, records, projectID, reloadCanvas, showNotice } = context;
   const { isTaskLocked, setError, confirmConfigOverwrite, onConfigApplied } = context;
-  const { onVersionApplyError, onClearVersionApplyError, allocateCommitSeq } = context;
+  const { onVersionApplyError, onClearVersionApplyError, allocateCommitSeq, focusNode } = context;
   let localCommitSeq = 0;
-
-  const existingPlacementBoxes = (liveFlow: FlowInstance | null) => {
-    const flowNodesByID = new Map(canvasStore.getState().nodes.map((node) => [node.id, node]));
-    return records.current
-      .map((record) =>
-        resolveCanvasNodeBounds(
-          record.node.id,
-          liveFlow,
-          flowNodesByID.get(record.node.id),
-          record,
-        ),
-      )
-      .filter((box): box is NonNullable<typeof box> => box !== null);
-  };
 
   const add = (kind: NodeKind, screenPoint?: { x: number; y: number }): Promise<string | null> => {
     setMenu(null);
     return run(async () => {
-      const position = screenPoint
-        ? flow.current!.screenToFlowPosition(screenPoint)
-        : defaultNodePlacement(
-            flow.current!,
-            canvas.current,
-            existingPlacementBoxes(flow.current),
-            resolveNodeDisplaySize({ kind }),
-          );
-      const value = await api.projects.createCanvasNode(projectID, kind, position.x, position.y);
+      const value = screenPoint
+        ? await (async () => {
+            const position = flow.current!.screenToFlowPosition(screenPoint);
+            return api.projects.createCanvasNode(projectID, kind, position.x, position.y);
+          })()
+        : await api.projects.createCanvasNodeAuto(projectID, kind);
+      let reloaded = false;
       try {
         await reloadCanvas();
+        reloaded = true;
       } catch (cause) {
         showNotice(activeMessages().canvasCreateNodeReloadFailed(errorMessage(cause)));
+      }
+      if (reloaded && !screenPoint) {
+        focusNode?.(value.node.id, { openConfig: false, allowRecordFallback: true });
       }
       return value.node.id;
     }).catch(() => null);
@@ -354,26 +344,29 @@ export function createCanvasAssetActions(
     source: LocalMediaSource,
     offset = { x: 0, y: 0 },
   ): Promise<string> => {
-    const inferredKind =
-      source.kind === "path" ? mediaKindFromPath(source.path) : mediaKindFromFile(source.file);
-    const position = screenPoint
-      ? flow.current!.screenToFlowPosition(screenPoint)
-      : defaultNodePlacement(
-          flow.current!,
-          canvas.current,
-          existingPlacementBoxes(flow.current),
-          resolveNodeDisplaySize({ kind: inferredKind ?? "image" }),
-        );
-    const createdID = await createNodeFromMedia(
-      projectID,
-      source,
-      position.x + offset.x,
-      position.y + offset.y,
-    );
+    const autoPlaced = !screenPoint && source.kind === "path";
+    const createdID = autoPlaced
+      ? (await api.projects.createCanvasNodeFromMediaFileAuto(projectID, source.path)).node.id
+      : await (async () => {
+          const position = flow.current!.screenToFlowPosition(
+            screenPoint ?? visibleCanvasCenter(canvas.current),
+          );
+          return createNodeFromMedia(
+            projectID,
+            source,
+            position.x + offset.x,
+            position.y + offset.y,
+          );
+        })();
+    let reloaded = false;
     try {
       await reloadCanvas(createdID);
+      reloaded = true;
     } catch (cause) {
       showNotice(activeMessages().canvasAddMediaReloadFailed(errorMessage(cause)));
+    }
+    if (reloaded && autoPlaced) {
+      focusNode?.(createdID, { openConfig: false, allowRecordFallback: true });
     }
     return createdID;
   };

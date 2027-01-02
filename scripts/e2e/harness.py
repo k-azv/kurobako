@@ -100,9 +100,9 @@ def platform_binary_relpath() -> Path:
     goos, arch = platform_go_os_arch()
     target = f"{goos}-{arch}"
     if goos == "darwin":
-        return Path(target) / "kurobako.app" / "Contents" / "MacOS" / "kurobako"
+        return Path(target) / "Kurobako.app" / "Contents" / "MacOS" / "Kurobako"
     if goos == "windows":
-        return Path(target) / "kurobako.exe"
+        return Path(target) / "Kurobako.exe"
     return Path(target) / "kurobako"
 
 
@@ -167,6 +167,13 @@ def short_temp_dir(prefix: str = "kb-e2e-", base: str | Path | None = None) -> t
     return tempfile.TemporaryDirectory(dir=resolved, prefix=prefix)
 
 
+def _resolve_build_cmd(project_root: Path) -> list[str]:
+    build_script = project_root / "scripts" / "build.mjs"
+    if bun := shutil.which("bun"):
+        return [bun, str(build_script)]
+    return [*_resolve_mygo_cli(project_root), "build"]
+
+
 def build_app(output_dir: Path, root: Path | None = None) -> Path:
     project_root = (root or Path(__file__).resolve().parent.parent.parent).resolve()
     # 剥离父进程注入的 MYGO_NATIVE_SQLITECORE，防止绕过打包产物的原生 SQLite 动态库完整性校验
@@ -174,7 +181,7 @@ def build_app(output_dir: Path, root: Path | None = None) -> Path:
     env.pop("MYGO_NATIVE_SQLITECORE", None)
     env["CGO_ENABLED"] = "0"
     subprocess.run(
-        [*_resolve_mygo_cli(project_root), "build", "-debug", "-skip-installer", "-skip-dmg", "-o", str(output_dir)],
+        [*_resolve_build_cmd(project_root), "-debug", "-skip-installer", "-skip-dmg", "-o", str(output_dir)],
         cwd=project_root,
         env=env,
         check=True,
@@ -182,6 +189,11 @@ def build_app(output_dir: Path, root: Path | None = None) -> Path:
     binary = output_dir / platform_binary_relpath()
     if not binary.is_file():
         raise RuntimeError(f"desktop build did not produce binary: {binary}")
+    goos, arch = platform_go_os_arch()
+    if goos == "windows":
+        companion = output_dir / f"{goos}-{arch}" / "bin" / "kurobako.exe"
+        if not companion.is_file():
+            raise RuntimeError(f"windows build did not produce companion CLI binary: {companion}")
     return binary.resolve()
 
 
@@ -620,7 +632,7 @@ def make_app_env(
         **base_env,
         "XDG_CONFIG_HOME": str(config_home),
         "XDG_DATA_HOME": str(data_home),
-        "KUROBAKO_USER_DATA_DIR": str(user_data_dir),
+        "KUROBAKO_DATA_DIR": str(user_data_dir),
         "MYGO_AUTOMATION": str(socket_path),
         "KUROBAKO_LOOPBACK_ONLY": "1",
         "MYGO_LOCALE": "zh-Hans",
@@ -1072,7 +1084,7 @@ def isolated_desktop(
     _ensure_isolated_xdg_dir(env, "XDG_DATA_HOME", temp_path, "data")
     user_data_dir = config_home / "Kurobako"
     user_data_dir.mkdir(parents=True, exist_ok=True)
-    env["KUROBAKO_USER_DATA_DIR"] = str(user_data_dir)
+    env["KUROBAKO_DATA_DIR"] = str(user_data_dir)
     env.setdefault("KUROBAKO_LOOPBACK_ONLY", "1")
     env.setdefault("KUROBAKO_E2E_CONTENT_SIZE", content_size)
     if not sys.platform.startswith("linux"):
@@ -1134,7 +1146,7 @@ def start_app(
     child_env = {**env, "MYGO_AUTOMATION": str(sock)}
     log_file = log_path.open("w")
     process = _popen_session([str(app)], cwd=app.parent, env=child_env, stdout=log_file, stderr=subprocess.STDOUT)
-    if data_dir := child_env.get("KUROBAKO_USER_DATA_DIR"):
+    if data_dir := child_env.get("KUROBAKO_DATA_DIR"):
         db.register_pid_data_dir(process.pid, Path(data_dir))
     elif config_home := child_env.get("XDG_CONFIG_HOME"):
         db.register_pid_data_dir(process.pid, Path(config_home) / "Kurobako")

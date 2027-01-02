@@ -408,6 +408,54 @@ func (msgs Messages) ErrLocaleUnsupported() string {
 	return Catalog.Format(msgs.locale, "errLocaleUnsupported", nil)
 }
 
+// ErrCliInstallConflict says "A non-symlink file already exists at {path}"
+// in the language the app shows.
+//
+// Error when installing the command-line tool symlink would overwrite an
+// external non-symlink file.
+func ErrCliInstallConflict(path string) string { return In(i18n.Locale()).ErrCliInstallConflict(path) }
+
+// ErrCliInstallConflict says "A non-symlink file already exists at {path}"
+// in the language of msgs.
+//
+// Error when installing the command-line tool symlink would overwrite an
+// external non-symlink file.
+func (msgs Messages) ErrCliInstallConflict(path string) string {
+	return Catalog.Format(msgs.locale, "errCliInstallConflict", map[string]any{"path": path})
+}
+
+// ErrCliInstallDisabled says "Command-line tool installation is unavailable in this environment"
+// in the language the app shows.
+//
+// Error when trying to install the command-line tool in a development build
+// or temporary disk image.
+func ErrCliInstallDisabled() string { return In(i18n.Locale()).ErrCliInstallDisabled() }
+
+// ErrCliInstallDisabled says "Command-line tool installation is unavailable in this environment"
+// in the language of msgs.
+//
+// Error when trying to install the command-line tool in a development build
+// or temporary disk image.
+func (msgs Messages) ErrCliInstallDisabled() string {
+	return Catalog.Format(msgs.locale, "errCliInstallDisabled", nil)
+}
+
+// ErrCliInstallFailed says "Failed to install command-line tool"
+// in the language the app shows.
+//
+// Fallback error when installing or registering the command-line tool
+// fails.
+func ErrCliInstallFailed() string { return In(i18n.Locale()).ErrCliInstallFailed() }
+
+// ErrCliInstallFailed says "Failed to install command-line tool"
+// in the language of msgs.
+//
+// Fallback error when installing or registering the command-line tool
+// fails.
+func (msgs Messages) ErrCliInstallFailed() string {
+	return Catalog.Format(msgs.locale, "errCliInstallFailed", nil)
+}
+
 // ErrMediaOperationFailed says "Media operation failed. Please try again"
 // in the language the app shows.
 //
@@ -2782,20 +2830,6 @@ func ErrTaskStateConflict() string { return In(i18n.Locale()).ErrTaskStateConfli
 // Error when a task action conflicts with the task's current state.
 func (msgs Messages) ErrTaskStateConflict() string {
 	return Catalog.Format(msgs.locale, "errTaskStateConflict", nil)
-}
-
-// ErrInvalidDecision says "Invalid stop decision"
-// in the language the app shows.
-//
-// Error when resolving a stopped text task with an unsupported decision.
-func ErrInvalidDecision() string { return In(i18n.Locale()).ErrInvalidDecision() }
-
-// ErrInvalidDecision says "Invalid stop decision"
-// in the language of msgs.
-//
-// Error when resolving a stopped text task with an unsupported decision.
-func (msgs Messages) ErrInvalidDecision() string {
-	return Catalog.Format(msgs.locale, "errInvalidDecision", nil)
 }
 
 // ErrTaskCannotCancel says "Task cannot be cancelled at this stage"
@@ -9024,6 +9058,114 @@ func (msgs Messages) SettingsLanguageSystem() string {
 	return Catalog.Format(msgs.locale, "settingsLanguageSystem", nil)
 }
 
+// SettingsCliLabel says "Command-line tool"
+// in the language the app shows.
+//
+// Label of the command-line tool installation row in the General settings
+// section.
+func SettingsCliLabel() string { return In(i18n.Locale()).SettingsCliLabel() }
+
+// SettingsCliLabel says "Command-line tool"
+// in the language of msgs.
+//
+// Label of the command-line tool installation row in the General settings
+// section.
+func (msgs Messages) SettingsCliLabel() string {
+	return Catalog.Format(msgs.locale, "settingsCliLabel", nil)
+}
+
+// SettingsCliNotInstalled says "Not installed"
+// in the language the app shows.
+//
+// Status text shown when the command-line tool is not installed in PATH.
+func SettingsCliNotInstalled() string { return In(i18n.Locale()).SettingsCliNotInstalled() }
+
+// SettingsCliNotInstalled says "Not installed"
+// in the language of msgs.
+//
+// Status text shown when the command-line tool is not installed in PATH.
+func (msgs Messages) SettingsCliNotInstalled() string {
+	return Catalog.Format(msgs.locale, "settingsCliNotInstalled", nil)
+}
+
+// SettingsCliInstall says "Install"
+// in the language the app shows.
+//
+// Action button to install the command-line tool into PATH.
+func SettingsCliInstall() string { return In(i18n.Locale()).SettingsCliInstall() }
+
+// SettingsCliInstall says "Install"
+// in the language of msgs.
+//
+// Action button to install the command-line tool into PATH.
+func (msgs Messages) SettingsCliInstall() string {
+	return Catalog.Format(msgs.locale, "settingsCliInstall", nil)
+}
+
+// SettingsCliReinstall says "Reinstall"
+// in the language the app shows.
+//
+// Action button to reinstall or repair the command-line tool in PATH.
+func SettingsCliReinstall() string { return In(i18n.Locale()).SettingsCliReinstall() }
+
+// SettingsCliReinstall says "Reinstall"
+// in the language of msgs.
+//
+// Action button to reinstall or repair the command-line tool in PATH.
+func (msgs Messages) SettingsCliReinstall() string {
+	return Catalog.Format(msgs.locale, "settingsCliReinstall", nil)
+}
+
+// SettingsCliDisabledDev says "Unavailable in development builds"
+// in the language the app shows.
+//
+// Tooltip explaining why command-line tool installation is disabled in
+// development builds.
+func SettingsCliDisabledDev() string { return In(i18n.Locale()).SettingsCliDisabledDev() }
+
+// SettingsCliDisabledDev says "Unavailable in development builds"
+// in the language of msgs.
+//
+// Tooltip explaining why command-line tool installation is disabled in
+// development builds.
+func (msgs Messages) SettingsCliDisabledDev() string {
+	return Catalog.Format(msgs.locale, "settingsCliDisabledDev", nil)
+}
+
+// SettingsCliDisabledReadOnly says "Move Kurobako out of the disk image before installing"
+// in the language the app shows.
+//
+// Tooltip explaining why command-line tool installation is disabled when
+// running from a read-only macOS disk image.
+func SettingsCliDisabledReadOnly() string { return In(i18n.Locale()).SettingsCliDisabledReadOnly() }
+
+// SettingsCliDisabledReadOnly says "Move Kurobako out of the disk image before installing"
+// in the language of msgs.
+//
+// Tooltip explaining why command-line tool installation is disabled when
+// running from a read-only macOS disk image.
+func (msgs Messages) SettingsCliDisabledReadOnly() string {
+	return Catalog.Format(msgs.locale, "settingsCliDisabledReadOnly", nil)
+}
+
+// SettingsCliDisabledTranslocated says "Move Kurobako to Applications before installing"
+// in the language the app shows.
+//
+// Tooltip explaining why command-line tool installation is disabled when
+// running under macOS App Translocation.
+func SettingsCliDisabledTranslocated() string {
+	return In(i18n.Locale()).SettingsCliDisabledTranslocated()
+}
+
+// SettingsCliDisabledTranslocated says "Move Kurobako to Applications before installing"
+// in the language of msgs.
+//
+// Tooltip explaining why command-line tool installation is disabled when
+// running under macOS App Translocation.
+func (msgs Messages) SettingsCliDisabledTranslocated() string {
+	return Catalog.Format(msgs.locale, "settingsCliDisabledTranslocated", nil)
+}
+
 // ProjectsListAriaLabel says "Project list"
 // in the language the app shows.
 //
@@ -10868,90 +11010,6 @@ func TasksCandidateVersionBadge(version int) string {
 // Version badge shown on a succeeded generation candidate row.
 func (msgs Messages) TasksCandidateVersionBadge(version int) string {
 	return Catalog.Format(msgs.locale, "tasksCandidateVersionBadge", map[string]any{"version": version})
-}
-
-// TasksStopDecisionDialogTitle says "Keep the generated text?"
-// in the language the app shows.
-//
-// Title of the dialog asking whether to keep generated text over the
-// current text node body.
-func TasksStopDecisionDialogTitle() string { return In(i18n.Locale()).TasksStopDecisionDialogTitle() }
-
-// TasksStopDecisionDialogTitle says "Keep the generated text?"
-// in the language of msgs.
-//
-// Title of the dialog asking whether to keep generated text over the
-// current text node body.
-func (msgs Messages) TasksStopDecisionDialogTitle() string {
-	return Catalog.Format(msgs.locale, "tasksStopDecisionDialogTitle", nil)
-}
-
-// TasksStopDecisionDialogDescription says "The node already has text. Keep and overwrite writes the generated text to the node (Undo restores it); restore keeps…"
-// in the language the app shows.
-//
-// Explanation of overwrite and restore outcomes in the text stop decision
-// dialog.
-func TasksStopDecisionDialogDescription() string {
-	return In(i18n.Locale()).TasksStopDecisionDialogDescription()
-}
-
-// TasksStopDecisionDialogDescription says "The node already has text. Keep and overwrite writes the generated text to the node (Undo restores it); restore keeps…"
-// in the language of msgs.
-//
-// Explanation of overwrite and restore outcomes in the text stop decision
-// dialog.
-func (msgs Messages) TasksStopDecisionDialogDescription() string {
-	return Catalog.Format(msgs.locale, "tasksStopDecisionDialogDescription", nil)
-}
-
-// TasksStopDecisionPreviewLabel says "Generated text preview"
-// in the language the app shows.
-//
-// Label above the frozen generated text preview in the text stop decision
-// dialog.
-func TasksStopDecisionPreviewLabel() string { return In(i18n.Locale()).TasksStopDecisionPreviewLabel() }
-
-// TasksStopDecisionPreviewLabel says "Generated text preview"
-// in the language of msgs.
-//
-// Label above the frozen generated text preview in the text stop decision
-// dialog.
-func (msgs Messages) TasksStopDecisionPreviewLabel() string {
-	return Catalog.Format(msgs.locale, "tasksStopDecisionPreviewLabel", nil)
-}
-
-// TasksStopDecisionKeepButton says "Keep and overwrite"
-// in the language the app shows.
-//
-// Primary button in the text stop decision dialog that writes the generated
-// text over the existing node text.
-func TasksStopDecisionKeepButton() string { return In(i18n.Locale()).TasksStopDecisionKeepButton() }
-
-// TasksStopDecisionKeepButton says "Keep and overwrite"
-// in the language of msgs.
-//
-// Primary button in the text stop decision dialog that writes the generated
-// text over the existing node text.
-func (msgs Messages) TasksStopDecisionKeepButton() string {
-	return Catalog.Format(msgs.locale, "tasksStopDecisionKeepButton", nil)
-}
-
-// TasksStopDecisionRestoreButton says "Restore original"
-// in the language the app shows.
-//
-// Button in the text stop decision dialog that keeps the existing node text
-// under the stopped task's current text body.
-func TasksStopDecisionRestoreButton() string {
-	return In(i18n.Locale()).TasksStopDecisionRestoreButton()
-}
-
-// TasksStopDecisionRestoreButton says "Restore original"
-// in the language of msgs.
-//
-// Button in the text stop decision dialog that keeps the existing node text
-// under the stopped task's current text body.
-func (msgs Messages) TasksStopDecisionRestoreButton() string {
-	return Catalog.Format(msgs.locale, "tasksStopDecisionRestoreButton", nil)
 }
 
 // TasksActionRetry says "Retry {action}"

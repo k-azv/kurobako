@@ -54,8 +54,11 @@ func Migrations() []platform.Migration {
 				hidden_at INTEGER NOT NULL DEFAULT 0,
 				UNIQUE(project_id, id)
 			)`},
+			{SQL: `CREATE INDEX generation_tasks_created ON generation_tasks (created_at DESC, id DESC)`},
 			{SQL: `CREATE INDEX generation_tasks_project_status ON generation_tasks (project_id, status)`},
 			{SQL: `CREATE INDEX generation_tasks_project_created ON generation_tasks (project_id, created_at DESC, id DESC)`},
+			{SQL: `CREATE INDEX generation_tasks_node_created ON generation_tasks (node_id, created_at DESC, id DESC)`},
+			{SQL: `CREATE INDEX generation_tasks_status_created ON generation_tasks (status, created_at DESC, id DESC)`},
 			{SQL: `CREATE INDEX generation_tasks_project_finished
 				ON generation_tasks (project_id, finished_at DESC, id DESC)
 				WHERE hidden_at = 0 AND status IN (` + terminalStatusList() + `) AND (batch_id != '' OR status != 'failed')`},

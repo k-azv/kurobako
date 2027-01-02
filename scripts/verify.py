@@ -35,6 +35,8 @@ GO_GLOBAL_CONFIGS = {
     "go.mod",
     "go.sum",
     "mygo.config.ts",
+    "scripts/build.mjs",
+    "scripts/windows/installer.nsh",
     "scripts/verify.py",
 }
 
@@ -64,7 +66,7 @@ GUARDRAIL_GATE_SCRIPTS = {
 }
 
 ARCH_GUARD_RUN = (
-    "Test(ModuleDependencies|ModuleDependencyRules|NoCGO|"
+    "Test(ModuleDependencies|ModuleDependencyRules|NoCGO|NoTransitiveMyGo|"
     "DomainPackageDocGo|ModuleReadmeSymbols|WireStructJSONTags)"
 )
 
@@ -449,9 +451,13 @@ def is_frontend_code_or_test(rel_path: str) -> bool:
 
 
 def is_desktop_contract_file(rel_path: str) -> bool:
-    if rel_path in ("src/mygo.ts", "bindings.go"):
+    if rel_path in ("src/mygo.ts", "cmd/kurobako/bindings.go"):
         return True
-    return "/" not in rel_path and rel_path.startswith("desktop") and rel_path.endswith(".go")
+    return (
+        rel_path.startswith("cmd/kurobako/desktop")
+        and "/" not in rel_path.removeprefix("cmd/kurobako/")
+        and rel_path.endswith(".go")
+    )
 
 
 def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
@@ -541,9 +547,9 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
                         if pkg:
                             direct_pkgs.add(pkg)
                     if is_desktop_contract_file(rel):
-                        root_pkg = graph.dir_to_pkg.get(".")
-                        if root_pkg:
-                            direct_pkgs.add(root_pkg)
+                        desktop_pkg = graph.dir_to_pkg.get("cmd/kurobako")
+                        if desktop_pkg:
+                            direct_pkgs.add(desktop_pkg)
                     if rel.endswith("_test.go") and rel in changes.existing_files:
                         testkit_pkg = graph.dir_to_pkg.get("internal/testkit")
                         if testkit_pkg:
@@ -562,7 +568,7 @@ def build_plan(changes: ChangeSet, force_full: bool) -> VerificationPlan:
                                 queue.append(rev)
                     go_packages = sorted(
                         (pkg_spec(p, graph) for p in closure),
-                        key=lambda s: (s == ".", s),
+                        key=lambda s: (s == "./cmd/kurobako", s),
                     )
 
     go_trimpath = False

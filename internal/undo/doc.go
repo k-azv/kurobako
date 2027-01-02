@@ -11,5 +11,5 @@
 //   - 版本切换、内容替换、文本正文、引用槽位与画布恢复均在写锁或写作用域内捕获实际提交快照并校验现状，防止异步生成成果被覆盖与提示词引用静默错绑
 //   - paste_nodes 统一承接画布剪贴板粘贴与单步复刻：撤销批量校验任务锁与生成成果守卫（同步清理归零副本编组并冻结编组元数据），重做按节点判定 RequirePrimaryAsset（局部缺失返回 restored_with_skipped，全缺失返回 ErrRestoreMediaDeleted 并消耗死项）
 //   - 5 类画布编组纯组织命令（create_group、ungroup、update_group_members、rename_group、recolor_group）均豁免节点生成任务锁：归属变更复用 ApplyCanvasGroupMembership 并以 OnlyIfCurrentGroup 保护新编组不被旧 ungroup 撤销拆散；move_nodes 支持对称恢复编组 z_index；UndoResult 通过与 target_node_id 互斥的 target_group_id 支持可点击编组定位轻提示（opens_config 恒为 false）
-//   - WithProjectExecLock 在 Level 0 项目串行锁内承接文本流式生成终态提交（正常/length 成功与停止 keep），仅对覆盖既有非空正文的成功写入登记单条 text_body 恢复命令，首次空节点产出、restore 与失败路径不入栈
+//   - WithProjectExecLock 在 Level 0 项目串行锁内承接文本流式生成终态提交（正常/length 成功），仅对覆盖既有非空正文的成功写入登记单条 text_body 恢复命令，首次空节点产出、主动停止与失败路径不入栈
 package undo

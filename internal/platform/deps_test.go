@@ -33,6 +33,7 @@ type listedPackage struct {
 
 const (
 	modulePrefix     = "github.com/k-azv/kurobako"
+	desktopMainPkg   = modulePrefix + "/cmd/kurobako"
 	internalPrefix   = modulePrefix + "/internal/"
 	generationPrefix = internalPrefix + "generation"
 	mygoPrefix       = "github.com/egoist/mygo"
@@ -45,7 +46,7 @@ func checkModuleDependencies(packages []listedPackage) []string {
 		failures = append(failures, fmt.Sprintf(format, args...))
 	}
 	allowedLocalesImporters := map[string]bool{
-		modulePrefix:                    true,
+		desktopMainPkg:                  true,
 		modulePrefix + "/internal/node": true,
 	}
 	for _, pkg := range packages {
@@ -58,19 +59,28 @@ func checkModuleDependencies(packages []listedPackage) []string {
 		}
 	}
 	allowed := map[string]string{
-		"platform": "", "testkit": "platform", "asset": "platform",
+		"platform": "controlwire", "controlwire": "", "cliinstall": "", "testkit": "platform", "asset": "platform",
 		"node": "asset platform generation", "project": "node platform",
 		"generation": "asset platform", "library": "asset platform",
 		"mediajob": "asset platform",
 		"edit":     "asset platform", "search": "project node asset platform",
-		"undo": "project node asset generation platform",
-		"app":  "project node asset generation library mediajob undo platform",
+		"undo":    "project node asset generation platform",
+		"app":     "project node asset generation library mediajob undo platform",
+		"control": "app project node asset generation library mediajob undo platform controlwire",
+		"cli":     "controlwire",
 	}
 	for _, pkg := range packages {
 		if pkg.ImportPath == internalPrefix+"app" || strings.HasPrefix(pkg.ImportPath, internalPrefix+"app/") {
 			for _, imp := range pkg.Imports {
 				if (imp == mygoPrefix || strings.HasPrefix(imp, mygoPrefix+"/")) && imp != mygoSQLitePkg {
 					addFailure("headless app package %s must not import desktop GUI package %s", pkg.ImportPath, imp)
+				}
+			}
+		}
+		if pkg.ImportPath == internalPrefix+"control" || strings.HasPrefix(pkg.ImportPath, internalPrefix+"control/") {
+			for _, imp := range pkg.Imports {
+				if imp == mygoPrefix || strings.HasPrefix(imp, mygoPrefix+"/") {
+					addFailure("control package %s must not directly import %s", pkg.ImportPath, imp)
 				}
 			}
 		}
@@ -115,7 +125,7 @@ func checkModuleDependencies(packages []listedPackage) []string {
 			if imp == conformancePrefix || strings.HasPrefix(imp, conformancePrefix+"/") {
 				addFailure("production package %s must not import conformance package %s", pkg.ImportPath, imp)
 			}
-			if pkg.ImportPath != modulePrefix && isSubpackage {
+			if pkg.ImportPath != desktopMainPkg && isSubpackage {
 				owner := generationSubpackageOwner(rel)
 				if owner != "conformance" {
 					allowedSelf := pkg.ImportPath == generationPrefix+"/"+owner || strings.HasPrefix(pkg.ImportPath, generationPrefix+"/"+owner+"/")
@@ -180,7 +190,12 @@ func TestModuleDependencyRules(t *testing.T) {
 	otherProviderPrefix := generationPrefix + "/provider/otherprovider"
 	conformancePrefix := generationPrefix + "/conformance"
 	base := []listedPackage{
-		{ImportPath: modulePrefix, Imports: []string{internalPrefix + "app", generationPrefix, llmPrefix, providerPrefix}},
+		{ImportPath: desktopMainPkg, Imports: []string{internalPrefix + "app", internalPrefix + "control", internalPrefix + "cli", internalPrefix + "controlwire", generationPrefix, llmPrefix, providerPrefix}},
+		{ImportPath: internalPrefix + "platform", Imports: []string{internalPrefix + "controlwire"}},
+		{ImportPath: internalPrefix + "controlwire"},
+		{ImportPath: internalPrefix + "cliinstall"},
+		{ImportPath: internalPrefix + "control", Imports: []string{internalPrefix + "app", internalPrefix + "controlwire", internalPrefix + "platform", generationPrefix}},
+		{ImportPath: internalPrefix + "cli", Imports: []string{internalPrefix + "controlwire"}},
 		{ImportPath: internalPrefix + "app", Imports: []string{projectPackage, nodePackage, internalPrefix + "asset", generationPrefix, internalPrefix + "library", internalPrefix + "mediajob", internalPrefix + "undo", internalPrefix + "platform", mygoSQLitePkg}},
 		{ImportPath: internalPrefix + "mediajob", Imports: []string{internalPrefix + "asset", internalPrefix + "platform"}},
 		{ImportPath: generationPrefix, Imports: []string{internalPrefix + "asset", internalPrefix + "platform"}},
@@ -220,6 +235,14 @@ func TestModuleDependencyRules(t *testing.T) {
 		{"mediajob imports project", "forbidden dependency mediajob -> project", listedPackage{ImportPath: internalPrefix + "mediajob", Imports: []string{projectPackage}}},
 		{"mediajob imports undo", "forbidden dependency mediajob -> undo", listedPackage{ImportPath: internalPrefix + "mediajob", Imports: []string{internalPrefix + "undo"}}},
 		{"mediajob imports locales", "forbidden locales dependency", listedPackage{ImportPath: internalPrefix + "mediajob", Imports: []string{modulePrefix + "/locales"}}},
+		{"controlwire imports platform", "forbidden dependency controlwire -> platform", listedPackage{ImportPath: internalPrefix + "controlwire", Imports: []string{internalPrefix + "platform"}}},
+		{"cliinstall imports platform", "forbidden dependency cliinstall -> platform", listedPackage{ImportPath: internalPrefix + "cliinstall", Imports: []string{internalPrefix + "platform"}}},
+		{"cli imports platform", "forbidden dependency cli -> platform", listedPackage{ImportPath: internalPrefix + "cli", Imports: []string{internalPrefix + "platform"}}},
+		{"control imports cli", "forbidden dependency control -> cli", listedPackage{ImportPath: internalPrefix + "control", Imports: []string{internalPrefix + "cli"}}},
+		{"control imports mygo", "must not directly import", listedPackage{ImportPath: internalPrefix + "control", Imports: []string{mygoPrefix}}},
+		{"control imports mygo sqlite", "must not directly import", listedPackage{ImportPath: internalPrefix + "control", Imports: []string{mygoSQLitePkg}}},
+		{"control imports locales", "forbidden locales dependency", listedPackage{ImportPath: internalPrefix + "control", Imports: []string{modulePrefix + "/locales"}}},
+		{"control imports provider", "must not import implementation subpackage", listedPackage{ImportPath: internalPrefix + "control", Imports: []string{providerPrefix}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -327,10 +350,44 @@ func assertPackageDocGo(t *testing.T, root, relativePackage string) {
 	}
 }
 
+func TestNoTransitiveMyGo(t *testing.T) {
+	t.Parallel()
+	root := repoRoot(t)
+	targets := []string{"./internal/controlwire/...", "./internal/cliinstall/...", "./internal/cli/...", "./cmd/cli/..."}
+	args := append([]string{"list", "-deps", "-json"}, targets...)
+	cmd := exec.Command("go", args...)
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go %s: %v", strings.Join(args, " "), err)
+	}
+	dec := json.NewDecoder(strings.NewReader(string(out)))
+	checked := 0
+	for dec.More() {
+		var pkg struct {
+			ImportPath string
+			Standard   bool
+		}
+		if err := dec.Decode(&pkg); err != nil {
+			t.Fatalf("decode go list -deps output: %v", err)
+		}
+		if pkg.Standard {
+			continue
+		}
+		checked++
+		if pkg.ImportPath == mygoPrefix || strings.HasPrefix(pkg.ImportPath, mygoPrefix+"/") {
+			t.Errorf("CLI/controlwire transitive dependencies must not include %s", pkg.ImportPath)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("expected non-zero checked packages in TestNoTransitiveMyGo")
+	}
+}
+
 func TestDomainPackageDocGo(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
-	domains := []string{"app", "project", "node", "asset", "library", "generation", "mediajob", "undo"}
+	domains := []string{"app", "project", "node", "asset", "library", "generation", "mediajob", "undo", "controlwire", "cliinstall", "control", "cli"}
 	for _, domain := range domains {
 		t.Run(domain, func(t *testing.T) {
 			t.Parallel()

@@ -605,3 +605,166 @@ func isActionableFailedUnit(members []TaskRecord) bool {
 	}
 	return hasFailed
 }
+
+const (
+	DefaultTaskListLimit = 20
+	MaxTaskListLimit     = 100
+)
+
+type TaskListFilter struct {
+	ProjectID string
+	NodeID    string
+	Status    string
+	Limit     int
+	Offset    int
+}
+
+type TaskListPage struct {
+	Items   []TaskSummary
+	Total   int
+	Limit   int
+	Offset  int
+	HasMore bool
+}
+
+type TaskState struct {
+	TaskSummary
+	NextPollAt int64
+}
+
+func normalizeTaskListFilter(filter TaskListFilter) (TaskListFilter, error) {
+	filter.ProjectID = strings.TrimSpace(filter.ProjectID)
+	filter.NodeID = strings.TrimSpace(filter.NodeID)
+	filter.Status = strings.TrimSpace(filter.Status)
+	if filter.Status != "" && classifyTaskStatus(TaskStatus(filter.Status)) == 0 {
+		return TaskListFilter{}, platform.NewAppError("invalid_args", map[string]string{"status": filter.Status})
+	}
+	if filter.Limit == 0 {
+		filter.Limit = DefaultTaskListLimit
+	}
+	if filter.Limit < 1 || filter.Limit > MaxTaskListLimit {
+		return TaskListFilter{}, platform.NewAppError("invalid_args", map[string]string{"limit": fmt.Sprintf("%d", filter.Limit)})
+	}
+	if filter.Offset < 0 {
+		return TaskListFilter{}, platform.NewAppError("invalid_args", map[string]string{"offset": fmt.Sprintf("%d", filter.Offset)})
+	}
+	return filter, nil
+}
+
+func buildListTasksWhere(filter TaskListFilter) (string, []any) {
+	clauses := make([]string, 0, 3)
+	args := make([]any, 0, 3)
+	if filter.ProjectID != "" {
+		clauses = append(clauses, "t.project_id = ?")
+		args = append(args, filter.ProjectID)
+	}
+	if filter.NodeID != "" {
+		clauses = append(clauses, "t.node_id = ?")
+		args = append(args, filter.NodeID)
+	}
+	if filter.Status != "" {
+		clauses = append(clauses, "t.status = ?")
+		args = append(args, filter.Status)
+	}
+	if len(clauses) == 0 {
+		return "", nil
+	}
+	return " WHERE " + strings.Join(clauses, " AND "), args
+}
+
+func buildListTasksCountQuery(filter TaskListFilter) (string, []any) {
+	whereSQL, whereArgs := buildListTasksWhere(filter)
+	return "SELECT COUNT(*) FROM generation_tasks t" + whereSQL, whereArgs
+}
+
+func buildListTasksQuery(filter TaskListFilter) (string, []any) {
+	whereSQL, whereArgs := buildListTasksWhere(filter)
+	args := make([]any, 0, len(whereArgs)+2)
+	args = append(args, whereArgs...)
+	args = append(args, filter.Limit, filter.Offset)
+	query := "SELECT " + taskSummaryColumns + taskRecordFrom + whereSQL + " ORDER BY t.created_at DESC, t.id DESC LIMIT ? OFFSET ?"
+	return query, args
+}
+
+// ListTasks 按单条 task_id 行、created_at DESC 有界分页，且不受 hidden_at 影响
+func (service *Service) ListTasks(ctx context.Context, filter TaskListFilter) (TaskListPage, error) {
+	normalized, err := normalizeTaskListFilter(filter)
+	if err != nil {
+		return TaskListPage{}, err
+	}
+	if service == nil || service.store == nil {
+		return TaskListPage{Items: []TaskSummary{}, Limit: normalized.Limit, Offset: normalized.Offset}, nil
+	}
+	var page TaskListPage
+	err = service.store.WithRead(ctx, func(readCtx context.Context) error {
+		countQuery, countArgs := buildListTasksCountQuery(normalized)
+		countRows, err := service.store.Query(readCtx, countQuery, countArgs...)
+		if err != nil {
+			return err
+		}
+		if len(countRows.Values) != 1 || len(countRows.Values[0]) != 1 {
+			return fmt.Errorf("generation: expected one task count row")
+		}
+		total64, ok := countRows.Values[0][0].(int64)
+		if !ok {
+			return fmt.Errorf("generation: task count has type %T", countRows.Values[0][0])
+		}
+		total := int(total64)
+		query, args := buildListTasksQuery(normalized)
+		rows, err := service.store.Query(readCtx, query, args...)
+		if err != nil {
+			return err
+		}
+		records := make([]TaskRecord, 0, len(rows.Values))
+		for _, row := range rows.Values {
+			rec, err := taskSummaryRecordFromRow(row)
+			if err != nil {
+				return err
+			}
+			records = append(records, rec)
+		}
+		items := service.presentTaskSliceCtx(readCtx, records)
+		page = TaskListPage{
+			Items:   items,
+			Total:   total,
+			Limit:   normalized.Limit,
+			Offset:  normalized.Offset,
+			HasMore: normalized.Offset+len(items) < total,
+		}
+		return nil
+	})
+	if err != nil {
+		return TaskListPage{}, err
+	}
+	return page, nil
+}
+
+// GetTaskStates 按传入顺序读取指定 task_id 的当前状态与 next_poll_at，供控制面等待与停摆判定复用
+func (service *Service) GetTaskStates(ctx context.Context, taskIDs []string) ([]TaskState, error) {
+	if service == nil || service.store == nil {
+		return nil, ErrTaskNotFound
+	}
+	out := make([]TaskState, 0, len(taskIDs))
+	err := service.store.WithRead(ctx, func(readCtx context.Context) error {
+		recordsByID := make(map[string]TaskRecord, len(taskIDs))
+		for _, id := range taskIDs {
+			rec, err := service.loadTaskRecord(readCtx, id)
+			if err != nil {
+				return err
+			}
+			recordsByID[id] = rec
+		}
+		for _, id := range taskIDs {
+			rec := recordsByID[id]
+			out = append(out, TaskState{
+				TaskSummary: service.presentTaskSummaryCtx(readCtx, rec),
+				NextPollAt:  rec.NextPollAt,
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}

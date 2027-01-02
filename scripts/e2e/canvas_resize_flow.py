@@ -52,13 +52,6 @@ def verify_node_resize(
             ],
         )
         dom.flush_pending(automation)
-    dom.mygo_call(automation, "Projects.UpdateViewport", project, {"x": 0, "y": 0, "zoom": 1.0})
-    wait_for(
-        automation,
-        "const w=document.querySelector('[data-testid=\"workspace\"]');"
-        "return Math.abs(Number(w.dataset.viewportX))<0.5&&Math.abs(Number(w.dataset.viewportY))<0.5&&Math.abs(Number(w.dataset.viewportZoom)-1)<0.01;",
-        "viewport reset for node resize",
-    )
 
     hero_id = dom.add_node(automation, "image")
     # 使用非 16:9 比例 (320×200 = 1.6)，验证等比锁定底层素材固有比例
@@ -80,6 +73,14 @@ def verify_node_resize(
         [{"id": hero_id, "x": 400, "y": 200, "z_index": 15}],
     )
     dom.flush_pending(automation)
+    # add_node 自动落位会触发视角居中，必须在移动 hero_id 之后重置视口，避免节点落在视口外
+    dom.mygo_call(automation, "Projects.UpdateViewport", project, {"x": 0, "y": 0, "zoom": 1.0})
+    wait_for(
+        automation,
+        "const w=document.querySelector('[data-testid=\"workspace\"]');"
+        "return Math.abs(Number(w.dataset.viewportX))<0.5&&Math.abs(Number(w.dataset.viewportY))<0.5&&Math.abs(Number(w.dataset.viewportZoom)-1)<0.01;",
+        "viewport reset for node resize",
+    )
     _wait_card_size(automation, hero_id, 224, 140, "initial hero card intrinsic 224x140")
     before_layout = _node_layout(automation, project, hero_id)
 

@@ -643,3 +643,181 @@ func TestAddAndRemoveNodesFromGroup(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateCanvasGroupAtomicAndRollback(t *testing.T) {
+	t.Parallel()
+	f := newProjectFixture(t)
+	chg := testkit.NewChangeRecorder(t, f.changes)
+	proj, err := f.projects.CreateProject(f.ctx, "原子编组更新")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherProj, err := f.projects.CreateProject(f.ctx, "其它项目")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n1, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "text", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n2, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 300, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n3, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "video", 600, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n4, err := f.projects.CreateCanvasNode(f.ctx, proj.ID, "audio", 900, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherNode, err := f.projects.CreateCanvasNode(f.ctx, otherProj.ID, "text", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	g1, err := f.projects.CreateCanvasGroupWithOptions(f.ctx, proj.ID, []string{n1.Node.ID, n2.Node.ID}, "Act 1", project.CanvasGroupColorSage, "Group")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g1.Group.Name != "Act 1" || g1.Group.NameIsAuto || g1.Group.Color != project.CanvasGroupColorSage {
+		t.Fatalf("CreateCanvasGroupWithOptions = %+v", g1.Group)
+	}
+	if _, err := f.projects.CreateCanvasGroup(f.ctx, proj.ID, []string{n4.Node.ID}, "Group"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Partial invalid updates must roll back completely without emitting any event.
+	rollbackCases := []struct {
+		name     string
+		req      project.UpdateCanvasGroupRequest
+		wantCode string
+	}{
+		{
+			name: "invalid_color_with_valid_rename_and_add",
+			req: project.UpdateCanvasGroupRequest{
+				ProjectID: proj.ID, GroupID: g1.Group.ID,
+				HasName: true, Name: "Should Not Persist",
+				HasColor: true, Color: "neon",
+				AddNodeIDs: []string{n3.Node.ID},
+			},
+			wantCode: "invalid_canvas_group_color",
+		},
+		{
+			name: "empty_name_rejected",
+			req: project.UpdateCanvasGroupRequest{
+				ProjectID: proj.ID, GroupID: g1.Group.ID,
+				HasName: true, Name: "   ",
+				HasColor: true, Color: project.CanvasGroupColorAmber,
+			},
+			wantCode: "name_required",
+		},
+		{
+			name: "add_node_from_other_group_rejected",
+			req: project.UpdateCanvasGroupRequest{
+				ProjectID: proj.ID, GroupID: g1.Group.ID,
+				HasName: true, Name: "Should Not Persist",
+				AddNodeIDs: []string{n3.Node.ID, n4.Node.ID},
+			},
+			wantCode: "canvas_node_already_grouped",
+		},
+		{
+			name: "add_cross_project_node_rejected",
+			req: project.UpdateCanvasGroupRequest{
+				ProjectID: proj.ID, GroupID: g1.Group.ID,
+				AddNodeIDs: []string{otherNode.Node.ID},
+			},
+			wantCode: "node_not_on_canvas",
+		},
+		{
+			name: "remove_non_member_rejected",
+			req: project.UpdateCanvasGroupRequest{
+				ProjectID: proj.ID, GroupID: g1.Group.ID,
+				HasName: true, Name: "Should Not Persist",
+				RemoveNodeIDs: []string{n3.Node.ID},
+			},
+			wantCode: "node_not_in_group",
+		},
+		{
+			name: "add_remove_overlap_rejected",
+			req: project.UpdateCanvasGroupRequest{
+				ProjectID: proj.ID, GroupID: g1.Group.ID,
+				AddNodeIDs:    []string{n3.Node.ID},
+				RemoveNodeIDs: []string{n3.Node.ID},
+			},
+			wantCode: "invalid_args",
+		},
+		{
+			name: "emptying_group_rejected",
+			req: project.UpdateCanvasGroupRequest{
+				ProjectID: proj.ID, GroupID: g1.Group.ID,
+				HasName: true, Name: "Should Not Persist",
+				RemoveNodeIDs: []string{n1.Node.ID, n2.Node.ID},
+			},
+			wantCode: "canvas_group_cannot_be_empty",
+		},
+		{
+			name: "wrong_project_rejected",
+			req: project.UpdateCanvasGroupRequest{
+				ProjectID: otherProj.ID, GroupID: g1.Group.ID,
+				HasName: true, Name: "Wrong Project",
+			},
+			wantCode: "canvas_group_not_found",
+		},
+	}
+	for _, tc := range rollbackCases {
+		chg.Reset()
+		_, err := f.projects.UpdateCanvasGroup(f.ctx, tc.req)
+		if err == nil {
+			t.Fatalf("%s: expected error %q", tc.name, tc.wantCode)
+		}
+		appErr, ok := platform.AsAppError(err)
+		if !ok || appErr.Code != tc.wantCode {
+			t.Fatalf("%s: got err=%v, want code %q", tc.name, err, tc.wantCode)
+		}
+		if len(chg.Snapshot()) != 0 {
+			t.Fatalf("%s: emitted events on failure: %+v", tc.name, chg.Snapshot())
+		}
+	}
+
+	// Verify state is untouched after all failed updates.
+	canvas, err := f.projects.GetCanvas(f.ctx, proj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range canvas.Groups {
+		if g.ID == g1.Group.ID && (g.Name != "Act 1" || g.Color != project.CanvasGroupColorSage) {
+			t.Fatalf("g1 mutated after rollback: %+v", g)
+		}
+	}
+	for _, n := range canvas.Nodes {
+		if n.Node.ID == n3.Node.ID && n.GroupID != "" {
+			t.Fatalf("n3 mutated after rollback: %+v", n)
+		}
+	}
+
+	// Single atomic update with empty ProjectID lookup: rename + recolor + add n3 + remove n1.
+	chg.Reset()
+	updated, err := f.projects.UpdateCanvasGroup(f.ctx, project.UpdateCanvasGroupRequest{
+		GroupID:       g1.Group.ID,
+		HasName:       true,
+		Name:          "Act 2",
+		HasColor:      true,
+		Color:         project.CanvasGroupColorAmber,
+		AddNodeIDs:    []string{n3.Node.ID},
+		RemoveNodeIDs: []string{n1.Node.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.Changed || updated.Group.Name != "Act 2" || updated.Group.NameIsAuto || updated.Group.Color != project.CanvasGroupColorAmber {
+		t.Fatalf("updated = %+v", updated)
+	}
+	if len(updated.MemberNodeIDs) != 2 || !slices.Contains(updated.MemberNodeIDs, n2.Node.ID) || !slices.Contains(updated.MemberNodeIDs, n3.Node.ID) {
+		t.Fatalf("member_node_ids = %v, want [%s %s]", updated.MemberNodeIDs, n2.Node.ID, n3.Node.ID)
+	}
+	if len(chg.Snapshot()) != 1 || chg.Snapshot()[0].Kind != "canvas-updated" {
+		t.Fatalf("expected single canvas-updated event, got %+v", chg.Snapshot())
+	}
+}

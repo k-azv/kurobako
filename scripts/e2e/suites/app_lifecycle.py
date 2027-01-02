@@ -378,23 +378,25 @@ def _run_first(
     stamp = time.strftime("%H%M%S")
     project_name = f"Alpha 项目 {stamp}"
     project_id = create_project(automation, project_name)
+    assert_viewport(read_viewport(automation), (0.0, 0.0, 1.0), "initial viewport")
     source_text_node = add_node(automation, "text")
     _edit_canvas_text(automation, source_text_node, "主片分镜初稿")
 
     # 1 次平移 + 缩放跨重启视口持久化
-    initial = read_viewport(automation)
-    assert_viewport(initial, (0.0, 0.0, 1.0), "initial viewport")
+    before_pan = read_viewport(automation)
     pan_canvas(automation, 160, 90)
     wait_for(
         automation,
-        "const w=document.querySelector('[data-testid=\"workspace\"]');return Math.abs(Number(w.dataset.viewportX))>100&&Math.abs(Number(w.dataset.viewportY))>50;",
+        "const w=document.querySelector('[data-testid=\"workspace\"]');"
+        f"return Math.abs(Number(w.dataset.viewportX)-({before_pan[0]}))>100"
+        f"&&Math.abs(Number(w.dataset.viewportY)-({before_pan[1]}))>50;",
         "canvas pan",
     )
     click(automation, '[data-testid="zoom-in"]')
     wait_for(automation, "return Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom)>1.1;", "canvas zoom")
     wait_for_saved(automation)
     target_viewport = read_viewport(automation)
-    assert target_viewport != initial
+    assert target_viewport != before_pan
 
     # 真实 Linux 托盘隐藏与恢复（非 Linux 显式记录 skip）
     automation.eval("await window.mygo.window.close(); return true;")

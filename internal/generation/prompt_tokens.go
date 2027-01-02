@@ -3,6 +3,9 @@ package generation
 import (
 	"slices"
 	"strings"
+	"unicode"
+
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 const (
@@ -75,4 +78,126 @@ func PromptTokensHaveContent(tokens []PromptToken, validSlots map[string]bool) b
 		}
 	}
 	return false
+}
+
+// FormatPromptTokens 与 ParsePromptTokens 构成 @{<slot_id>} / \@{ 的无损双向编解码：
+// 紧邻 @{ 前的连续反斜杠按奇偶计数（奇数表示字面 @{，偶数表示字面反斜杠后接引用），无关反斜杠原样保留
+func FormatPromptTokens(tokens []PromptToken) string {
+	normalized := NormalizePromptTokens(tokens)
+	if len(normalized) == 0 {
+		return ""
+	}
+	var out strings.Builder
+	for i, token := range normalized {
+		switch token.Type {
+		case PromptTokenTypeText:
+			text := token.Text
+			nextIsRef := i+1 < len(normalized) && normalized[i+1].Type == PromptTokenTypeRef
+			writeEscapedPromptText(&out, text, nextIsRef)
+		case PromptTokenTypeRef:
+			out.WriteString("@{")
+			out.WriteString(token.SlotID)
+			out.WriteByte('}')
+		}
+	}
+	return out.String()
+}
+
+func writeEscapedPromptText(out *strings.Builder, text string, nextIsRef bool) {
+	for i := 0; i < len(text); {
+		if text[i] == '\\' {
+			start := i
+			for i < len(text) && text[i] == '\\' {
+				i++
+			}
+			count := i - start
+			if strings.HasPrefix(text[i:], "@{") {
+				for range count*2 + 1 {
+					out.WriteByte('\\')
+				}
+				out.WriteString("@{")
+				i += 2
+				continue
+			}
+			if i == len(text) && nextIsRef {
+				for range count * 2 {
+					out.WriteByte('\\')
+				}
+				continue
+			}
+			out.WriteString(text[start:i])
+			continue
+		}
+		if strings.HasPrefix(text[i:], "@{") {
+			out.WriteString(`\@{`)
+			i += 2
+			continue
+		}
+		out.WriteByte(text[i])
+		i++
+	}
+}
+
+func ParsePromptTokens(raw string) ([]PromptToken, error) {
+	if raw == "" {
+		return []PromptToken{}, nil
+	}
+	var (
+		tokens  []PromptToken
+		textBuf strings.Builder
+	)
+	flushText := func() {
+		if textBuf.Len() == 0 {
+			return
+		}
+		tokens = append(tokens, PromptToken{Type: PromptTokenTypeText, Text: textBuf.String()})
+		textBuf.Reset()
+	}
+	for i := 0; i < len(raw); {
+		if raw[i] == '\\' {
+			start := i
+			for i < len(raw) && raw[i] == '\\' {
+				i++
+			}
+			count := i - start
+			if strings.HasPrefix(raw[i:], "@{") {
+				for range count / 2 {
+					textBuf.WriteByte('\\')
+				}
+				if count%2 == 1 {
+					textBuf.WriteString("@{")
+					i += 2
+					continue
+				}
+				// Even backslash count: literal backslashes flushed, proceed to parse @{<slot_id>}.
+			} else {
+				textBuf.WriteString(raw[start:i])
+				continue
+			}
+		}
+		if strings.HasPrefix(raw[i:], "@{") {
+			closeOffset := strings.IndexByte(raw[i+2:], '}')
+			if closeOffset < 0 {
+				return nil, platform.NewAppError("invalid_prompt_ref_syntax", map[string]string{"reason": "unclosed"})
+			}
+			slotID := raw[i+2 : i+2+closeOffset]
+			if slotID == "" {
+				return nil, platform.NewAppError("invalid_prompt_ref_syntax", map[string]string{"reason": "empty_slot_id"})
+			}
+			if strings.IndexFunc(slotID, unicode.IsSpace) >= 0 {
+				return nil, platform.NewAppError("invalid_prompt_ref_syntax", map[string]string{"reason": "invalid_slot_id"})
+			}
+			flushText()
+			tokens = append(tokens, PromptToken{Type: PromptTokenTypeRef, SlotID: slotID})
+			i = i + 2 + closeOffset + 1
+			continue
+		}
+		textBuf.WriteByte(raw[i])
+		i++
+	}
+	flushText()
+	if tokens == nil {
+		return []PromptToken{}, nil
+	}
+	return tokens, nil
 }

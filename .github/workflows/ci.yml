@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -20,6 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run_e2e: ${{ steps.detect.outputs.run_e2e }}
+      run_linux_race: ${{ steps.detect.outputs.run_linux_race }}
+      race_packages: ${{ steps.detect.outputs.race_packages }}
+      run_windows_nsis: ${{ steps.detect.outputs.run_windows_nsis }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,8 +31,16 @@ jobs:
       - id: detect
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          ALL_RACE_PKGS="./internal/controlwire/... ./internal/cliinstall/... ./internal/control/... ./internal/cli/... ./internal/platform/..."
+          is_tag=false
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == refs/tags/v* ]]; then
+            is_tag=true
+          fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$is_tag" = "true" ]; then
             echo "run_e2e=true" >> "$GITHUB_OUTPUT"
+            echo "run_linux_race=true" >> "$GITHUB_OUTPUT"
+            echo "race_packages=$ALL_RACE_PKGS" >> "$GITHUB_OUTPUT"
+            echo "run_windows_nsis=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -38,11 +50,17 @@ jobs:
           fi
           if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             echo "run_e2e=true" >> "$GITHUB_OUTPUT"
+            echo "run_linux_race=true" >> "$GITHUB_OUTPUT"
+            echo "race_packages=$ALL_RACE_PKGS" >> "$GITHUB_OUTPUT"
+            echo "run_windows_nsis=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           changed=$(git diff --name-only "$base" HEAD)
           if [ -z "$changed" ]; then
             echo "run_e2e=false" >> "$GITHUB_OUTPUT"
+            echo "run_linux_race=false" >> "$GITHUB_OUTPUT"
+            echo "race_packages=" >> "$GITHUB_OUTPUT"
+            echo "run_windows_nsis=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           non_doc=$(printf '%s\n' "$changed" | grep -vE '^(docs/|.*\.md$)' || true)
@@ -51,6 +69,45 @@ jobs:
             echo "run_e2e=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_e2e=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if printf '%s\n' "$changed" | grep -qE '^(internal/controlwire/|go\.mod$|go\.sum$)'; then
+            race_pkgs="$ALL_RACE_PKGS"
+          else
+            race_pkgs=""
+            add_race_pkg() {
+              case " $race_pkgs " in
+                *" $1 "*) ;;
+                *) race_pkgs="${race_pkgs:+$race_pkgs }$1" ;;
+              esac
+            }
+            if printf '%s\n' "$changed" | grep -qE '^internal/platform/'; then
+              add_race_pkg "./internal/platform/..."
+              add_race_pkg "./internal/control/..."
+            fi
+            if printf '%s\n' "$changed" | grep -qE '^internal/cliinstall/'; then
+              add_race_pkg "./internal/cliinstall/..."
+              add_race_pkg "./internal/cli/..."
+            fi
+            if printf '%s\n' "$changed" | grep -qE '^internal/control/'; then
+              add_race_pkg "./internal/control/..."
+            fi
+            if printf '%s\n' "$changed" | grep -qE '^(internal/cli/|cmd/cli/)'; then
+              add_race_pkg "./internal/cli/..."
+            fi
+          fi
+          if [ -n "$race_pkgs" ]; then
+            echo "run_linux_race=true" >> "$GITHUB_OUTPUT"
+            echo "race_packages=$race_pkgs" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_linux_race=false" >> "$GITHUB_OUTPUT"
+            echo "race_packages=" >> "$GITHUB_OUTPUT"
+          fi
+
+          if printf '%s\n' "$changed" | grep -qE '^(scripts/windows/installer\.nsh|scripts/build\.mjs|mygo\.config\.ts|cmd/cli/|internal/cliinstall/)'; then
+            echo "run_windows_nsis=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_windows_nsis=false" >> "$GITHUB_OUTPUT"
           fi
 
   ci:
@@ -85,6 +142,85 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Full Static Checks and Tests
         run: bun run verify:full
+      - name: Targeted Race Tests (Linux)
+        if: runner.os == 'Linux' && needs.scope.outputs.run_linux_race == 'true'
+        run: CGO_ENABLED=1 go test -race -p 2 -parallel 4 ${{ needs.scope.outputs.race_packages }}
+      - name: Windows NSIS Silent Install/Uninstall Smoke
+        if: runner.os == 'Windows' && needs.scope.outputs.run_windows_nsis == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $configText = Get-Content -Path 'mygo.config.ts' -Raw
+          if ($configText -notmatch 'version:\s*"([^"]+)"') {
+            throw 'Failed to read version from mygo.config.ts'
+          }
+          $expectedVersion = $Matches[1]
+          bun scripts/build.mjs -platform windows/amd64
+          $installer = Get-ChildItem -Path 'build' -Recurse -Filter 'kurobako-setup-*-amd64.exe' | Select-Object -First 1
+          if (-not $installer) {
+            throw 'NSIS installer was not generated under build/'
+          }
+          $instDir = Join-Path $env:LOCALAPPDATA 'Programs\Kurobako'
+          $expectedBinDir = Join-Path $instDir 'bin'
+          $expectedCLI = Join-Path $expectedBinDir 'kurobako.exe'
+          $uninstaller = Join-Path $instDir 'Uninstall.exe'
+
+          function Test-UserPathContains([string]$targetDir) {
+            $raw = [Environment]::GetEnvironmentVariable('Path', 'User')
+            if ([string]::IsNullOrEmpty($raw)) { return $false }
+            $norm = $targetDir.TrimEnd('\')
+            foreach ($entry in ($raw -split ';')) {
+              if ($entry.Trim().TrimEnd('\') -ieq $norm) { return $true }
+            }
+            return $false
+          }
+
+          $installProc = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($installProc.ExitCode -ne 0) {
+            throw "NSIS silent install failed with exit code $($installProc.ExitCode)"
+          }
+          if (-not (Test-Path -LiteralPath $expectedCLI)) {
+            throw "Companion CLI missing after silent install: $expectedCLI"
+          }
+          if (-not (Test-UserPathContains $expectedBinDir)) {
+            throw "HKCU\Environment\Path missing $expectedBinDir after silent install"
+          }
+
+          $env:KB_EXPECTED_CLI = $expectedCLI
+          $env:KB_EXPECTED_VER = $expectedVersion
+          pwsh -NoProfile -Command {
+            $ErrorActionPreference = 'Stop'
+            $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+            $cmd = Get-Command kurobako -ErrorAction Stop
+            if ($cmd.Source -ine $env:KB_EXPECTED_CLI) {
+              throw "Expected kurobako to resolve to '$env:KB_EXPECTED_CLI', got '$($cmd.Source)'"
+            }
+            $ver = (& kurobako --version).Trim()
+            if ($LASTEXITCODE -ne 0 -or $ver -ne "kurobako $env:KB_EXPECTED_VER") {
+              throw "Unexpected kurobako --version output (exit=$LASTEXITCODE): $ver"
+            }
+          }
+          if ($LASTEXITCODE -ne 0) {
+            throw 'Fresh process PATH verification failed after silent install'
+          }
+
+          if (-not (Test-Path -LiteralPath $uninstaller)) {
+            throw "Uninstaller missing after silent install: $uninstaller"
+          }
+          Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait | Out-Null
+          $deadline = (Get-Date).AddSeconds(30)
+          while ((Get-Date) -lt $deadline) {
+            if (-not (Test-UserPathContains $expectedBinDir) -and -not (Test-Path -LiteralPath $instDir)) {
+              break
+            }
+            Start-Sleep -Milliseconds 250
+          }
+          if (Test-UserPathContains $expectedBinDir) {
+            throw "HKCU\Environment\Path still contains $expectedBinDir after silent uninstall"
+          }
+          if (Test-Path -LiteralPath $instDir) {
+            throw "Install directory still exists after silent uninstall: $instDir"
+          }
       - name: Install Linux Headless Desktop Dependencies
         if: runner.os == 'Linux' && needs.scope.outputs.run_e2e == 'true'
         run: |

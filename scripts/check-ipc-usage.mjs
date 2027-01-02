@@ -13,7 +13,7 @@
  *
  * 门禁维护铁律：
  * 严禁新增白名单、豁免列表、源码忽略注释或基线列表绕过报错；
- * 确属测试专用入口须下沉至测试夹具，废弃绑定须同步从 bindings.go 与 src/mygo.ts 删除
+ * 确属测试专用入口须下沉至测试夹具，废弃绑定须同步从 cmd/kurobako/bindings.go 与 src/mygo.ts 删除
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -527,7 +527,7 @@ export function inspectIpcUsage({ mygoSource, clientSource, files }) {
     for (const [methodName, ipcName] of methods) {
       if (!used.has(`${serviceName}.${methodName}`)) {
         errors.push(
-          `[unused-ipc] ${ipcName} (${serviceName}.${methodName}) 在 src/ 生产代码中零引用；请补接前端消费或从 bindings.go 移除绑定`,
+          `[unused-ipc] ${ipcName} (${serviceName}.${methodName}) 在 src/ 生产代码中零引用；请补接前端消费或从 cmd/kurobako/bindings.go 移除绑定`,
         );
       }
     }

@@ -9,7 +9,6 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AbandonTarget, TaskActionResult } from "@/components/tasks/TaskAbandonDialog";
-import type { StoppedTextDecision } from "@/components/tasks/TextStopDecisionDialog";
 import {
   api,
   formatApiError,
@@ -190,12 +189,6 @@ interface UseWorkspaceTasksOptions {
   setLocalMediaReloadError: (error: LocalMediaReloadError | null) => void;
 }
 
-interface TextStopDecisionState {
-  taskID: string;
-  task: TaskSummary;
-  frozenText: string;
-}
-
 interface TaskProgressOverlay {
   readonly phase: string;
   readonly percent: number;
@@ -255,8 +248,6 @@ export interface WorkspaceTasksResult {
   closeAbandonDialog: () => void;
   refreshAbandonTarget: (target: AbandonTarget) => Promise<TaskActionResult>;
   confirmAbandonTarget: (target: AbandonTarget) => Promise<TaskActionResult>;
-  stopDecision: TextStopDecisionState | null;
-  resolveStopDecision: (decision: StoppedTextDecision) => Promise<TaskActionResult>;
 }
 
 export function useWorkspaceTasks({
@@ -294,9 +285,6 @@ export function useWorkspaceTasks({
   const [progressOverlay, setProgressOverlay] = useState<Record<string, TaskProgressOverlay>>({});
   const progressHighWaterSeqRef = useRef(new Map<string, number>());
   const [abandonTarget, setAbandonTarget] = useState<AbandonTarget | null>(null);
-  const [stopDecision, setStopDecision] = useState<TextStopDecisionState | null>(null);
-  const stopDecisionRef = useRef(stopDecision);
-  stopDecisionRef.current = stopDecision;
   const unitInFlightRef = useRef(new Map<string, TaskUnitAction>());
   const memberInFlightRef = useRef(new Map<string, MemberLevelAction>());
 
@@ -367,35 +355,6 @@ export function useWorkspaceTasks({
       return next ?? current;
     });
   }, [snapshot]);
-
-  const runningTextTaskKey = useMemo(() => {
-    const ids: string[] = [];
-    for (const task of taskView.tasksByID.values()) {
-      if (task.node_kind === "text" && task.status === "running") ids.push(task.id);
-    }
-    ids.sort();
-    return ids.join("|");
-  }, [taskView.tasksByID]);
-
-  useEffect(() => {
-    if (!runningTextTaskKey) return;
-    let active = true;
-    for (const taskID of runningTextTaskKey.split("|")) {
-      void api.generation.attachTextTaskStream(taskID).then(
-        (streamSnap) => {
-          if (!active || !streamSnap.attached || streamSnap.phase !== "awaiting_decision") return;
-          const task = taskViewRef.current.tasksByID.get(taskID);
-          if (!task) return;
-          const frozenText = streamSnap.frozen_text ?? streamSnap.text ?? "";
-          setStopDecision((current) => current ?? { taskID, task, frozenText });
-        },
-        () => {},
-      );
-    }
-    return () => {
-      active = false;
-    };
-  }, [projectID, runningTextTaskKey]);
 
   const abandonUnit = useMemo(
     () =>
@@ -657,15 +616,6 @@ export function useWorkspaceTasks({
         const beforeByID = new Map<string, TaskSummary>();
         if (beforeTask) beforeByID.set(beforeTask.id, beforeTask);
         applyTaskUpdates([result.task], beforeByID);
-        if (result.outcome === "awaiting_decision") {
-          setStopDecision({
-            taskID,
-            task: result.task,
-            frozenText: result.frozen_text ?? "",
-          });
-        } else {
-          setStopDecision((current) => (current?.taskID === taskID ? null : current));
-        }
         return { task: result.task };
       } catch (cause) {
         const message = formatApiError(cause, "task");
@@ -677,26 +627,6 @@ export function useWorkspaceTasks({
       }
     },
     [applyTaskUpdates, setUnitError, setUnitNotice],
-  );
-
-  const resolveStopDecision = useCallback(
-    async (decision: StoppedTextDecision): Promise<TaskActionResult> => {
-      const current = stopDecisionRef.current;
-      if (!current) return {};
-      const taskID = current.taskID;
-      const beforeTask = taskViewRef.current.tasksByID.get(taskID);
-      try {
-        const updated = await api.generation.resolveStoppedTextTask(taskID, decision);
-        const beforeByID = new Map<string, TaskSummary>();
-        if (beforeTask) beforeByID.set(beforeTask.id, beforeTask);
-        applyTaskUpdates([updated], beforeByID);
-        setStopDecision((existing) => (existing?.taskID === taskID ? null : existing));
-        return { task: updated };
-      } catch (cause) {
-        return { error: formatApiError(cause, "task") };
-      }
-    },
-    [applyTaskUpdates],
   );
 
   const refetchTasks = tasksQuery.refetch;
@@ -896,7 +826,5 @@ export function useWorkspaceTasks({
     closeAbandonDialog,
     refreshAbandonTarget,
     confirmAbandonTarget,
-    stopDecision,
-    resolveStopDecision,
   };
 }

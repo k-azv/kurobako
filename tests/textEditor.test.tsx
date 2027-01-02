@@ -1,9 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { EditorView } from "@tiptap/pm/view";
 import { act, createRef } from "react";
+import { createResourceEventHub } from "@/api/events";
+import { createCanvasStore, createTextSaver, type CanvasTextSaver } from "@/features/canvas/canvasStore";
 import { TextEditor, textEditorMotion, type TextEditorHandle } from "@/features/canvas/TextEditor";
+import { createExternalTextBodySync } from "@/features/canvas/useCanvasProjectRuntime";
+import { SerialQueue } from "@/lib/asyncQueue";
 import { setLocaleForTest } from "@/lib/i18n";
+import type { Change } from "@/mygo";
 import { composeIME, flushMicrotasks, render, waitFor } from "./helpers/dom";
+import { makeCanvasNode, makeProject } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
 import { useZhLocale } from "./helpers/zhLocale";
@@ -347,4 +353,221 @@ test("textEditorMotion skips source transform under reduced motion and keeps tra
   expect([full.backdropDuration, full.windowDuration]).toEqual([0.15, 0.2]);
   expect(full.windowInitial).toMatchObject({ opacity: 0.35 });
   expect(full.windowExit).toEqual(full.windowInitial);
+});
+
+describe("TextEditor external node content hot sync", () => {
+  async function setupExternalSyncChain(initialBody: string) {
+    let remoteBody = initialBody;
+    let shouldFailSave = false;
+    const savedBodies: string[] = [];
+    const globals = Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          if (method === "Nodes.GetNode") {
+            const [id] = args as [string];
+            return makeCanvasNode({ node: { id, type: "text", text_body: remoteBody } }).node;
+          }
+          if (method === "Nodes.UpdateTextNodeBody") {
+            const [id, body] = args as [string, string];
+            if (shouldFailSave) throw new Error("save failed");
+            savedBodies.push(body);
+            remoteBody = body;
+            return makeCanvasNode({ node: { id, type: "text", text_body: body } }).node;
+          }
+          throw new Error(`unexpected ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+    registerCleanup(() => {
+      Reflect.deleteProperty(globals, "mygo");
+    });
+
+    const store = createCanvasStore();
+    const record = makeCanvasNode({ node: { id: "node-1", type: "text", text_body: initialBody } });
+    store.getState().applySnapshot({ project: makeProject({ id: "proj-1" }), nodes: [record], groups: [] }, 1);
+    const queue = new SerialQueue();
+    let emit: ((change: Change) => void) | null = null;
+    const hub = createResourceEventHub((listener) => {
+      emit = listener;
+      return () => {
+        emit = null;
+      };
+    });
+
+    const ref = createRef<TextEditorHandle>();
+    const editingID = { current: "node-1" as string | null };
+    const editorRequest = { current: 1 };
+    let textSaver: CanvasTextSaver | null = null;
+    const handleExternalInvalidated = createExternalTextBodySync({
+      queue,
+      getTextSaver: () => textSaver,
+      editingID,
+      editorRequest,
+      textEditorRef: ref,
+    });
+    const saver = createTextSaver({
+      queue,
+      isTaskLocked: () => false,
+      onError: () => {},
+      clearErrorIfCurrent: () => {},
+      onRevisionChange: () => {},
+      onExternalBodyInvalidated: handleExternalInvalidated,
+    });
+    textSaver = saver;
+    saver.setTextBodySnapshot("node-1", initialBody);
+
+    const sync = store.getState().startProjectSync({
+      projectID: "proj-1",
+      queue,
+      getNextZIndex: () => 1,
+      setNextZIndex: () => {},
+      invalidateCleanTextBody: (id) => saver.invalidateCleanTextBody(id),
+      discardTextState: (id) => saver.discardTextState(id),
+      discardNode: () => {},
+      onNodeDeleted: () => {},
+      pruneNodeUI: () => {},
+      fetchCanvas: async () => ({
+        project: makeProject({ id: "proj-1" }),
+        nodes: [makeCanvasNode({ node: { id: "node-1", type: "text", text_body: remoteBody } })],
+        groups: [],
+      }),
+      subscribe: hub.subscribe,
+    });
+    registerCleanup(() => {
+      sync.dispose();
+      saver.clearTimers();
+    });
+
+    const views = new Set<EditorView>();
+    const proto = EditorView.prototype as unknown as Record<string, (...args: unknown[]) => unknown>;
+    const origPlugin = proto.updatePluginViews!;
+    proto.updatePluginViews = function (this: EditorView, ...args: unknown[]) {
+      views.add(this);
+      return origPlugin.apply(this, args);
+    };
+    registerCleanup(() => {
+      proto.updatePluginViews = origPlugin;
+    });
+
+    let closed = false;
+    const rendered = await render(
+      <TextEditor
+        ref={ref}
+        nodeID="node-1"
+        initialBody={initialBody}
+        sourceRect={null}
+        onChange={(body) => saver.stageText("node-1", body)}
+        onFlush={() => saver.flushText("node-1")}
+        onClose={() => {
+          closed = true;
+          editingID.current = null;
+          editorRequest.current += 1;
+          saver.flushText("node-1");
+        }}
+      />,
+    );
+    await waitFor(() => Boolean(rendered.queryRole("textbox")) && views.size > 0, "editor mount");
+    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    await flushMicrotasks();
+
+    const view = [...views][0]!;
+    const dom = rendered.byRole("textbox");
+    const insert = (text: string) => view.dispatch(view.state.tr.insertText(text, view.state.doc.content.size - 1));
+    const emitExternalUpdate = async (nextBody: string, revision: number) => {
+      remoteBody = nextBody;
+      await act(async () => {
+        emit?.({ resource: "node", id: "node-1", kind: "updated", revision } as Change);
+        await queue.waitTail();
+        await flushMicrotasks(4);
+      });
+    };
+    const close = async () => {
+      await act(async () => {
+        rendered.byTestID<HTMLButtonElement>("close-text-editor").click();
+        await queue.waitTail();
+        await flushMicrotasks(4);
+      });
+    };
+    return {
+      dom,
+      view,
+      saver,
+      savedBodies,
+      insert,
+      emitExternalUpdate,
+      close,
+      isClosed: () => closed,
+      setFailSave: (value: boolean) => {
+        shouldFailSave = value;
+      },
+    };
+  }
+
+  test("hot-syncs external Markdown body when clean and closing never writes back stale text", async () => {
+    const chain = await setupExternalSyncChain("旧正文");
+    await chain.emitExternalUpdate("外部**新正文**", 2);
+    expect(chain.view.state.doc.textContent).toBe("外部新正文");
+    expect(chain.saver.getTextBody("node-1")).toBe("外部**新正文**");
+
+    await chain.close();
+    expect(chain.isClosed()).toBe(true);
+    expect(chain.savedBodies).toEqual([]);
+  });
+
+  test("preserves debouncing un-reported edit when external update arrives", async () => {
+    const chain = await setupExternalSyncChain("旧正文");
+    await act(async () => {
+      chain.dom.focus();
+      chain.insert("本地");
+    });
+    await chain.emitExternalUpdate("外部覆盖", 2);
+    expect(chain.view.state.doc.textContent).toBe("旧正文本地");
+    expect(chain.saver.getTextBody("node-1")).toBeUndefined();
+
+    await chain.close();
+    expect(chain.savedBodies).toEqual(["旧正文本地"]);
+  });
+
+  test("preserves unsaved staged draft when external update arrives", async () => {
+    const staged = await setupExternalSyncChain("旧正文");
+    await act(async () => {
+      staged.saver.stageText("node-1", "待保存草稿");
+    });
+    await staged.emitExternalUpdate("外部覆盖", 2);
+    expect(staged.view.state.doc.textContent).toBe("旧正文");
+    expect(staged.saver.getTextBody("node-1")).toBe("待保存草稿");
+  });
+
+  test("preserves failed save draft when external update arrives", async () => {
+    const failed = await setupExternalSyncChain("旧正文");
+    failed.setFailSave(true);
+    await act(async () => {
+      failed.saver.stageText("node-1", "失败草稿");
+      await expect(failed.saver.flushTextAndWait("node-1")).rejects.toThrow("save failed");
+    });
+    await failed.emitExternalUpdate("外部覆盖", 2);
+    expect(failed.view.state.doc.textContent).toBe("旧正文");
+    expect(failed.saver.getTextBody("node-1")).toBe("失败草稿");
+  });
+
+  test("preserves active IME composition when external update arrives", async () => {
+    const chain = await setupExternalSyncChain("旧正文");
+    await act(async () => {
+      chain.dom.focus();
+      ime(chain.dom, "compositionstart");
+      chain.insert("pinyin");
+    });
+    await chain.emitExternalUpdate("外部覆盖", 2);
+    expect(chain.view.state.doc.textContent).toBe("旧正文pinyin");
+    expect(chain.saver.getTextBody("node-1")).toBeUndefined();
+
+    await act(async () => {
+      ime(chain.dom, "compositionend");
+      chain.view.dispatch(chain.view.state.tr.insertText("拼音", 4, chain.view.state.doc.content.size - 1));
+    });
+    await flushMicrotasks();
+    await chain.close();
+    expect(chain.savedBodies).toEqual(["旧正文拼音"]);
+  });
 });

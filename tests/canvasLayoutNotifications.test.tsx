@@ -41,6 +41,7 @@ test("open workspace and library only read positions for layout notifications", 
     const publish = (change: Change) =>
       act(async () => {
         for (const listener of listeners) listener(change);
+        await new Promise((resolve) => setTimeout(resolve, 65));
       });
     calls.length = 0;
     await publish({
