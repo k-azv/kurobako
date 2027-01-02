@@ -271,7 +271,7 @@ def _verify_viewer_specs_native_menu(ctx: SuiteContext, automation: Automation, 
         )
         clear_pointer_log(automation)
         rd.click_point(automation, outside_point[0], outside_point[1], button=BTN_RIGHT)
-        events = wait_pointer_event(automation, "contextmenu", "viewer specs outside selection", button=2, point=outside_point)
+        events = wait_pointer_event(automation, "pointerup", "viewer specs outside selection pointerup", button=2, point=outside_point)
         assert trusted_events(events, "contextmenu", 2, prevented=True, point=outside_point), events
         assert trusted_events(events, "pointerup", 2, point=outside_point), events
         assert not automation.eval("return !!document.querySelector('[data-testid=viewer-stage-menu]');")
@@ -312,7 +312,7 @@ def _verify_viewers_and_wavesurfer(
         "document.querySelector('.react-flow__pane').dispatchEvent(new WheelEvent('wheel',{deltaX:10000,deltaY:10000,bubbles:true,cancelable:true}));return true;"
     )
     wait_for(automation, f"return document.querySelector('[data-id=\"{video_id}\"]').getBoundingClientRect().right<0;", "video offscreen")
-    time.sleep(0.25)
+    time.sleep(0.25)  # allow-sleep: negative assertion verifying offscreen video retains active src
     assert automation.eval(
         f"return [document.querySelector('[data-testid=media-viewer] video'),document.querySelector('[data-id=\"{video_id}\"] video')]"
         ".every(p=>Boolean(p.getAttribute('src'))&&p.readyState>=1)&&window.__offscreenEmptied===0;"
@@ -323,7 +323,7 @@ def _verify_viewers_and_wavesurfer(
 
     # 音频查看器：Wavesurfer 就绪、进度跳转与同步音量
     dom.click(automation, "[data-testid=zoom-fit]")
-    time.sleep(0.35)
+    dom.wait_viewport_stable(automation, "zoom-fit before opening audio viewer")
     _open_node_viewer(automation, audio_id)
     dom.wait_selector(automation, "[data-testid=viewer-audio-waveform][data-ready=true]", "viewer waveform ready")
     _click_slider_at(automation, "[data-testid=media-viewer-waveform]", 0.5)
@@ -353,7 +353,7 @@ def _run_first(
         "project reopen restores",
     )
     dom.real_click(automation, "[data-testid=hud-volume-mute]")
-    wait_for(automation, "const p=document.querySelector('[data-testid=hud-volume-popover]');return p&&parseFloat(getComputedStyle(p).opacity)>0.95;", "open hud volume")
+    dom.wait_settled(automation, "[data-testid=hud-volume-popover]", "open hud volume")
     dom.real_click(automation, "[data-testid=hud-volume-mute]")
     dom.drag_slider(automation, "[data-testid=hud-volume-slider]", 0.5, 0.7)
     wait_for(

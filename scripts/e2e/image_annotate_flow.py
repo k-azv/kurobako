@@ -88,8 +88,8 @@ def _draw_tool_stroke(
                     p0[1] + (p1[1] - p0[1]) * frac,
                 )
                 rd.move_pointer(automation, cx, cy)
-                time.sleep(0.015)
-        time.sleep(0.05)
+                time.sleep(0.015)  # allow-sleep: brush stroke step pacing
+        time.sleep(0.05)  # allow-sleep: brush stroke end settle before pointer_up
     finally:
         rd.pointer_up(BTN_LEFT)
 

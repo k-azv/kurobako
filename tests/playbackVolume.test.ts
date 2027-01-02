@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { bindVolumeRealign } from "@/components/shared/managedMedia";
 import {
   applyPlaybackGain,
   applyPlaybackVolume,
@@ -207,5 +208,75 @@ describe("playbackVolume", () => {
     expect(flakyVolumeGain.volume).toBeCloseTo(0.25, 10);
     applyPlaybackVolumeWithGain(flakyVolumeGain, pv(50, false), -0.4);
     expect(flakyVolumeGain.volume).toBe(0);
+  });
+
+  test("realigns async stale volumechange rollbacks without overriding muted and caps retries", () => {
+    const listeners = new Set<() => void>();
+    let currentVolume = 0.49;
+    let currentMuted = true;
+    let volumeWrites = 0;
+    let mutedWrites = 0;
+    const element = {
+      addEventListener: (type: string, listener: () => void) => {
+        if (type === "volumechange") listeners.add(listener);
+      },
+      removeEventListener: (type: string, listener: () => void) => {
+        if (type === "volumechange") listeners.delete(listener);
+      },
+    } as unknown as HTMLMediaElement;
+    Object.defineProperty(element, "volume", {
+      get: () => currentVolume,
+      set: (next: number) => {
+        volumeWrites += 1;
+        currentVolume = next;
+      },
+    });
+    Object.defineProperty(element, "muted", {
+      get: () => currentMuted,
+      set: (next: boolean) => {
+        mutedWrites += 1;
+        currentMuted = next;
+      },
+    });
+    const emitVolumeChange = () => {
+      for (const listener of listeners) listener();
+    };
+
+    let state = pv(70, false);
+    const binding = bindVolumeRealign(element, () => state);
+
+    // Late GStreamer rollback to 65% (0.4225) realigns to 70% (0.49) without touching muted
+    currentVolume = 0.4224932789802551;
+    emitVolumeChange();
+    expect(currentVolume).toBeCloseTo(0.49, 10);
+    expect(currentMuted).toBe(true);
+    expect(mutedWrites).toBe(0);
+    expect(volumeWrites).toBe(1);
+
+    // Float32 rounding within 1e-4 tolerance does not trigger another write
+    currentVolume = 0.49000000953674316;
+    emitVolumeChange();
+    expect(volumeWrites).toBe(1);
+
+    // Repeated rollbacks stop after 3 total realigns until reset()
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      currentVolume = 0.4225;
+      emitVolumeChange();
+    }
+    expect(volumeWrites).toBe(3);
+    expect(currentVolume).toBeCloseTo(0.4225, 10);
+
+    // Resetting (e.g. on volumeState/url/active change) restores retry budget
+    state = pv(80, false);
+    binding.reset();
+    currentVolume = 0.49;
+    emitVolumeChange();
+    expect(volumeWrites).toBe(4);
+    expect(currentVolume).toBeCloseTo(0.64, 10);
+
+    binding.cleanup();
+    currentVolume = 0.25;
+    emitVolumeChange();
+    expect(volumeWrites).toBe(4);
   });
 });

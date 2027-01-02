@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import time
 from typing import Any
 
 from . import dom, harness
@@ -188,7 +187,6 @@ def verify_version_branch_to_node(
             ".version-apply,.version-delete,.version-collapse",
         )
         rd.drag_pointer(automation, img_start, (1080.0, 380.0), steps=10)
-        time.sleep(0.75)
         drag_img_id = _wait_new_node(automation, nodes_before, "image version dragged to canvas")
         assert not dom.exists(automation, "[data-testid=version-switch-dialog]"), "drag must not open switch dialog"
         assert not dom.exists(automation, "[data-testid=media-viewer]"), "drag must not open media viewer"

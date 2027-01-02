@@ -24,7 +24,7 @@ from e2e.dom import (
     deselect_canvas, drag_node, flush_pending, get_node,
     install_native_responses, mygo_call, node_context, node_ids, open_config,
     open_library, open_project, open_text_editor, press_escape,
-    replace_editor_text, wait_edges_and_refs, wait_selector, wait_viewport_stable,
+    replace_editor_text, wait_edges_and_refs, wait_node_positions, wait_selector, wait_viewport_stable,
 )
 from e2e.harness import (
     CAP_TRUSTED_INPUT, CAP_WAYLAND_CLIPBOARD, Automation, SuiteContext,
@@ -58,6 +58,11 @@ def _arrange_nodes(automation: Automation, project: str, placements: list[tuple[
         [{"id": nid, "x": x, "y": y, "z_index": z} for nid, x, y, z in placements],
     )
     flush_pending(automation)
+    wait_node_positions(
+        automation,
+        {nid: (float(x), float(y)) for nid, x, y, _ in placements},
+        "arranged node positions",
+    )
 
 
 def _verify_empty_canvas_guide(automation: Automation) -> str:
@@ -176,10 +181,16 @@ def _verify_trusted_port_drags(
     wait_edges_and_refs(automation, 2, {middle: 1, target: 1})
 
     click(automation, "[data-testid=zoom-fit]")
-    time.sleep(0.35)
+    wait_viewport_stable(automation, "trusted port drags zoom-fit")
     for _ in range(2):
+        prev_zoom = float(automation.eval("return Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom);"))
         click(automation, "[data-testid=zoom-out]")
-        time.sleep(0.2)
+        wait_for(
+            automation,
+            f"return Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom)<{prev_zoom - 0.001};",
+            "trusted port drags zoom-out step",
+        )
+        wait_viewport_stable(automation, "trusted port drags zoom-out")
     zoom = float(automation.eval("return Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom);"))
     assert 0.5 < zoom < 0.95, zoom
 
@@ -218,7 +229,7 @@ def _verify_trusted_port_drags(
             "return {sx:hr.left+hr.width/2,sy:hr.top+hr.height/2,ex:dr.left+dr.width/2,ey:dr.top+dr.height/2};"
         )
         rd.drag_pointer(automation, (blocked["sx"], blocked["sy"]), (blocked["ex"], blocked["ey"]))
-        time.sleep(0.25)
+        time.sleep(0.25)  # allow-sleep: negative assertion verifying blocked drag adds no edge
         assert automation.eval("return document.querySelectorAll('.react-flow__edge').length===2;")
         close_config(automation)
 
@@ -317,11 +328,17 @@ def _verify_trusted_pointer_menus(automation: Automation, env: dict[str, str], s
         )
         clear_pointer_log(automation)
         rd.click_point(automation, float(card_point["x"]), float(card_point["y"]), button=BTN_RIGHT)
-        wait_selector(automation, "[data-testid=node-context-menu]", "trusted text card context menu")
-        events = wait_pointer_event(automation, "pointerup", "text card contextmenu pointerup", button=2, point=(float(card_point["x"]), float(card_point["y"])))
-        assert trusted_events(events, "contextmenu", 2, prevented=True, point=(float(card_point["x"]), float(card_point["y"]))), events
+        wait_selector(automation, "[data-testid=node-context-menu]", "trusted text card context menu", visible=True)
+        card_pt = (float(card_point["x"]), float(card_point["y"]))
+        events = wait_pointer_event(automation, "contextmenu", "text card contextmenu", button=2, point=card_pt)
+        assert trusted_events(events, "contextmenu", 2, prevented=True, point=card_pt), events
         press_escape(automation)
         wait_selector(automation, "[data-testid=node-context-menu]", "node context menu closed", absent=True)
+        clear_pointer_log(automation)
+        rd.click_point(automation, safe[0], safe[1], button=BTN_LEFT)
+        events = wait_pointer_event(automation, "click", "blank click after text card menu", button=0, point=safe)
+        for event_type in CLICK_SEQUENCE:
+            assert trusted_events(events, event_type, 0, point=safe), (event_type, events)
 
 
 def _verify_selection_delete_undo(automation: Automation, env: dict[str, str], node_a: str, node_b: str) -> None:
@@ -374,7 +391,7 @@ def _run_first(automation: Automation, _window: int, _pid: int, temp_path: Path,
             (img_b, 800, 440, 12),
         ],
     )
-    time.sleep(0.25)
+    wait_viewport_stable(automation, "arranged nodes viewport stable")
     _verify_trusted_port_drags(automation, env, first_text, image_node, video_node)
     _verify_trusted_pointer_menus(automation, env, first_text)
     verify_canvas_tool_modes(automation, env, img_a, img_b)
@@ -391,7 +408,7 @@ def _run_first(automation: Automation, _window: int, _pid: int, temp_path: Path,
 
     deselect_canvas(automation)
     click(automation, "[data-testid=zoom-fit]")
-    time.sleep(0.35)
+    wait_viewport_stable(automation, "final zoom-fit before screenshot")
     flush_pending(automation)
     ctx.capture_scene(automation, "kurobako-scene-02-canvas-nodes.png")
     ctx.capture_screenshot(automation)

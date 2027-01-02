@@ -75,6 +75,35 @@ class RemoteDesktopSession:
     def press_tab(self, *, shift: bool = False, hold_s: float = 0.04) -> None:
         self.press_keycode(KEY_TAB, shift=shift, hold_s=hold_s)
 
+    def ensure_focus(self, automation: Automation, *, timeout: float = 5.0) -> None:
+        """确保应用窗口持有键盘焦点；已获焦时零开销快返"""
+        if automation.eval("return document.hasFocus();"):
+            return
+        deadline = time.monotonic() + timeout
+        for attempt in range(3):
+            self.press_tab()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            attempt_deadline = min(deadline, time.monotonic() + max(0.25, remaining / (3 - attempt)))
+            try:
+                wait_until(
+                    lambda: bool(automation.eval("return document.hasFocus();", deadline=attempt_deadline)),
+                    "document focus",
+                    deadline=attempt_deadline,
+                    interval=0.04,
+                )
+                return
+            except AssertionError:
+                if time.monotonic() >= deadline:
+                    break
+        diag = automation.eval(
+            "const a=document.activeElement;"
+            "return {hasFocus:document.hasFocus(),visibilityState:document.visibilityState,"
+            "activeElement:a?(a.tagName+(a.dataset?.testid?`[data-testid=${a.dataset.testid}]`:'')):null};"
+        )
+        raise AssertionError(f"timed out waiting for document focus after Tab attempts: {diag}")
+
     def _notify_motion_relative(self, dx: float, dy: float) -> None:
         import dbus
 
@@ -384,7 +413,20 @@ def wait_pointer_event(
             return log
         return None
 
-    return wait_until(arrived, label, timeout=timeout, interval=0.03)
+    try:
+        return wait_until(arrived, label, timeout=timeout, interval=0.03)
+    except AssertionError as cause:
+        try:
+            recent = read_pointer_log(automation)[-10:]
+            diag = automation.eval(
+                "return {hasFocus:document.hasFocus(),"
+                "menuPopup:Boolean(document.querySelector('.ui-menu-popup')),"
+                "baseUiInert:Boolean(document.querySelector('[data-base-ui-inert]'))};"
+            )
+            detail = f"; recent={recent}; diag={diag}"
+        except Exception as diag_err:
+            detail = f"; diag_error={diag_err}"
+        raise AssertionError(f"{cause}{detail}") from cause
 
 
 def assert_native_popup_dismissed(
@@ -401,9 +443,7 @@ def assert_native_popup_dismissed(
 
 def tab_roundtrip(automation: Automation, session: RemoteDesktopSession, selector: str, label: str) -> dict[str, Any]:
     """用可信 Tab + Shift+Tab 往返验证目标回焦并进入键盘输入模态，事件 isTrusted"""
-    if not automation.eval("return document.hasFocus()"):
-        session.press_tab()
-        time.sleep(0.2)
+    session.ensure_focus(automation)
     focused = automation.eval(
         f"document.querySelectorAll('[data-focus-probe]').forEach(e=>e.removeAttribute('data-focus-probe'));"
         f"const el=document.querySelector({json.dumps(selector)});if(!el)throw new Error('missing focus target '+{json.dumps(selector)});"
@@ -417,12 +457,20 @@ def tab_roundtrip(automation: Automation, session: RemoteDesktopSession, selecto
         "modality:document.documentElement.dataset.focusModality??null,log:window.__focusProbeLog??[]};"
     )
     session.press_tab()
-    time.sleep(0.16)
-    after_tab = automation.eval(probe_js)
+    after_tab = wait_until(
+        lambda: s if (s := automation.eval(probe_js))["probe"] != "target" else None,
+        f"{label} Tab leaves target",
+        timeout=5.0,
+        interval=0.03,
+    )
     assert after_tab["probe"] != "target", (label, after_tab)
     session.press_tab(shift=True)
-    time.sleep(0.16)
-    after_return = automation.eval(probe_js)
+    after_return = wait_until(
+        lambda: s if (s := automation.eval(probe_js))["probe"] == "target" else None,
+        f"{label} Shift+Tab returns to target",
+        timeout=5.0,
+        interval=0.03,
+    )
     assert after_return["probe"] == "target" and after_return["modality"] == "keyboard", (label, after_tab, after_return)
     keydowns = [e for e in after_return["log"] if e["type"] == "keydown" and e.get("code") == "Tab"]
     assert len(keydowns) >= 2 and all(e["trusted"] for e in keydowns), (label, keydowns)

@@ -11,7 +11,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-import time
 from typing import Any
 import uuid
 
@@ -100,12 +99,7 @@ def rects_overlap(a: dict[str, float], b: dict[str, float]) -> bool:
 
 
 def ensure_focus(automation: Automation, rd: RemoteDesktopSession) -> None:
-    for _ in range(3):
-        if automation.eval("return document.hasFocus();"):
-            return
-        rd.press_tab()
-        time.sleep(0.2)
-    raise AssertionError("page never gained keyboard focus")
+    rd.ensure_focus(automation)
 
 
 def canvas_entries_by_id(automation: Automation, project_id: str) -> dict[str, dict[str, Any]]:

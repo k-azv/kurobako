@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
-import time
 from typing import Any
 
 from e2e import dom
@@ -121,7 +120,7 @@ def _verify_trim_source_info_drawer_lite(
     dom.click(automation, "[data-testid=node-context-metadata]")
     dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "trim source info drawer", visible=True)
     dom.wait_selector(automation, "[data-testid=viewer-derivation-operation]", "trim derivation op", visible=True)
-    time.sleep(0.2)
+    dom.wait_settled(automation, "[data-testid=viewer-metadata-panel]", "trim source info drawer settled", include_ancestors=True)
 
     drawer = automation.eval(
         "const panel=document.querySelector('[data-testid=viewer-metadata-panel]');"

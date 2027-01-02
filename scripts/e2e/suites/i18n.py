@@ -18,8 +18,8 @@ from e2e.harness import (
     isolated_desktop,
     make_scenario_env,
     start_app,
-    tray_menu_labels,
     wait_for,
+    wait_tray_menu_labels,
     wait_until,
     window_visible,
 )
@@ -411,9 +411,7 @@ def _run_locale_smoke(
             _verify_delete_blocked_feedback(automation, project_id, tag, expected)
 
             with RemoteDesktopSession(env) as rd:
-                if not automation.eval("return document.hasFocus();"):
-                    rd.press_tab()
-                    wait_for(automation, "return document.hasFocus();", "window focus before native dialog")
+                rd.ensure_focus(automation)
                 automation.eval("delete window.__kurobakoE2EConfirmQuit; return true;")
                 automation.menu(expected["menu_file"], expected["menu_quit"])
                 wait_until(
@@ -505,24 +503,6 @@ def _select_settings_language(automation: Automation, option: str) -> None:
         raise AssertionError(f"{cause}; diag={diag}") from cause
 
 
-def _wait_tray_labels(pid: int, bus_address: str, expected: list[str], label: str) -> None:
-    last: list[str] | Exception | None = None
-
-    def matches() -> bool:
-        nonlocal last
-        try:
-            last = tray_menu_labels(pid, bus_address)
-        except Exception as cause:
-            last = cause
-            return False
-        return last == expected
-
-    try:
-        wait_until(matches, label, timeout=10.0)
-    except AssertionError as cause:
-        raise AssertionError(f"{label}: tray labels = {last}, want {expected}") from cause
-
-
 def _verify_locale_persistence(
     ctx: SuiteContext, desktop: tuple[Path, dict[str, str]]
 ) -> None:
@@ -561,11 +541,11 @@ def _verify_locale_persistence(
         initial = dom.mygo_call(automation, "App.GetLocaleSettings")
         if initial.get("chosen_locale") != "" or initial.get("effective_locale") != "en":
             raise AssertionError(f"first launch locale settings = {initial}")
-        _wait_tray_labels(
+        wait_tray_menu_labels(
             first.pid,
-            bus_address,
             [en["tray_show"], en["menu_quit"]],
             "first launch tray menu",
+            bus_address=bus_address,
         )
 
         dom.click(automation, "[data-testid=open-settings-button]")
@@ -592,11 +572,11 @@ def _verify_locale_persistence(
             "project home live zh-Hans copy",
         )
         _wait_language_trigger(automation, zh["language_label"])
-        _wait_tray_labels(
+        wait_tray_menu_labels(
             first.pid,
-            bus_address,
             [zh["tray_show"], zh["menu_quit"]],
             "first launch tray menu hot rebuilt to zh-Hans",
+            bus_address=bus_address,
         )
         dom.press_escape(automation, "[data-testid=settings-modal]")
         dom.wait_selector(automation, "[data-testid=settings-modal]", "settings modal closed", absent=True)
@@ -648,11 +628,11 @@ def _verify_locale_persistence(
             f" && document.querySelector('[data-testid=open-settings-button]')?.textContent?.trim()==={json.dumps(en['settings'])};",
             "project home switched back to English",
         )
-        _wait_tray_labels(
+        wait_tray_menu_labels(
             second.pid,
-            bus_address,
             [en["tray_show"], en["menu_quit"]],
             "second launch tray menu hot rebuilt to English",
+            bus_address=bus_address,
         )
         dom.press_escape(automation, "[data-testid=settings-modal]")
         dom.wait_selector(automation, "[data-testid=settings-modal]", "settings modal closed", absent=True)

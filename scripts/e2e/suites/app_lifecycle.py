@@ -94,7 +94,7 @@ def _wait_for_rejected_flush_log(path: Path, marker: str, process: subprocess.Po
                     return
         if process.poll() is not None:
             raise AssertionError(f"application exited before logging rejected flush {marker}")
-        time.sleep(0.05)
+        time.sleep(0.05)  # allow-sleep: polling app log for rejected flush marker
     raise AssertionError(f"timed out waiting for rejected flush {marker}")
 
 
@@ -224,7 +224,7 @@ def _si_flush_viewport_on_exit(session: AppSession, config: Path, persisted: dic
             remaining = exit_deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError("single-instance E2E deadline exceeded")
-            time.sleep(min(0.01, remaining))
+            time.sleep(min(0.01, remaining))  # allow-sleep: polling exit flush barrier entry before deadline
         _check_deadline(exit_deadline)
         if session.process.poll() is not None:
             raise AssertionError("application exited before the save barrier")
@@ -313,7 +313,7 @@ def _verify_fail_closed(app: Path, temp: Path, env: dict[str, str]) -> None:
         try:
             deadline = time.monotonic() + 20.0
             while process.poll() is None and time.monotonic() < deadline:
-                time.sleep(0.05)
+                time.sleep(0.05)  # allow-sleep: polling fail-closed process exit
             if process.poll() is None:
                 raise AssertionError("fail-closed startup did not exit")
             if process.returncode == 0:
@@ -403,7 +403,7 @@ def _run_first(
     wait_for(automation, "return false;", "window hide", condition=lambda: window_visible(automation) is False)
     assert automation.call("windows")["windows"], "window disappeared instead of hiding"
     if ctx.has_capability(CAP_LINUX_TRAY):
-        restore_from_tray(pid)
+        restore_from_tray(pid, bus_address=_env.get("DBUS_SESSION_BUS_ADDRESS"))
     else:
         ctx.record_skip("tray_menu_restore", CAP_LINUX_TRAY, "tray menu click requires Linux StatusNotifierWatcher")
         automation.menu("文件", "显示窗口")

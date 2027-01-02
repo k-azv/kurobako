@@ -22,15 +22,6 @@ from .harness import Automation, wait_for
 from .remote_desktop import RemoteDesktopSession
 
 
-def _ensure_keyboard_focus(automation: Automation, rd: RemoteDesktopSession) -> None:
-    for _ in range(3):
-        if automation.eval("return document.hasFocus();"):
-            return
-        rd.press_tab()
-        time.sleep(0.2)
-    raise AssertionError("page never gained keyboard focus")
-
-
 def _center(automation: Automation, selector: str) -> tuple[float, float]:
     rect = automation.eval(
         f"const r=document.querySelector({json.dumps(selector)})?.getBoundingClientRect();"
@@ -59,8 +50,8 @@ def _drag_to(
                 start[0] + (end[0] - start[0]) * fraction,
                 start[1] + (end[1] - start[1]) * fraction,
             )
-            time.sleep(0.02)
-        time.sleep(0.08)
+            time.sleep(0.02)  # allow-sleep: pointer drag step pacing
+        time.sleep(0.08)  # allow-sleep: pointer drag end settle before pointer_up
         rd.pointer_up()
         released = True
     finally:
@@ -125,7 +116,7 @@ def verify_canvas_wire_create(
         )
 
     with RemoteDesktopSession(env) as rd:
-        _ensure_keyboard_focus(automation, rd)
+        rd.ensure_focus(automation)
         rd.click_point(automation, 860.0, 560.0)
         wait_for(
             automation,

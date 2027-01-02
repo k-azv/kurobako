@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 
 from . import dom
 from .harness import Automation, wait_for
@@ -75,15 +74,6 @@ def marquee_around(
     _drag(automation, env, start, (right, bottom), rd)
 
 
-def _ensure_keyboard_focus(automation: Automation, rd: RemoteDesktopSession) -> None:
-    for _ in range(3):
-        if automation.eval("return document.hasFocus();"):
-            return
-        rd.press_tab()
-        time.sleep(0.2)
-    raise AssertionError("page never gained keyboard focus")
-
-
 def verify_canvas_tool_modes(
     automation: Automation,
     env: dict[str, str],
@@ -92,7 +82,7 @@ def verify_canvas_tool_modes(
 ) -> None:
     """真实 evdev 指针与键盘验证框选多节点与 1 次 Space 准模式平移"""
     with RemoteDesktopSession(env) as rd:
-        _ensure_keyboard_focus(automation, rd)
+        rd.ensure_focus(automation)
         blank = _blank_point(
             automation,
             float(automation.eval("return innerWidth-24;")),
@@ -106,7 +96,7 @@ def verify_canvas_tool_modes(
             "tool modes cleanup multi-selection",
         )
         rd.click_selector(automation, "[data-testid=zoom-fit]")
-        time.sleep(0.35)
+        dom.wait_viewport_stable(automation, "canvas tool modes zoom-fit")
 
         assert automation.eval("return document.querySelector('.ticket-canvas').dataset.canvasTool;") == "select"
         marquee_around(automation, env, [image_a, image_b], rd=rd)
@@ -119,7 +109,7 @@ def verify_canvas_tool_modes(
         assert not dom.exists(automation, "[data-testid=node-configuration-dock]")
 
         # 单次 Space 准模式：按住平移视口，松开恢复 select
-        _ensure_keyboard_focus(automation, rd)
+        rd.ensure_focus(automation)
         automation.eval("document.querySelector('.ticket-canvas').focus();return true;")
         before_view = _viewport(automation)
         rd.key_down(KEY_SPACE)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 from typing import Any
 
 from .canvas_pointer import marquee_around
@@ -20,15 +19,6 @@ from .harness import Automation, wait_for
 from .remote_desktop import RemoteDesktopSession
 
 _KEY_G = 34
-
-
-def _ensure_canvas_focus(automation: Automation, rd: RemoteDesktopSession) -> None:
-    for _ in range(3):
-        if automation.eval("return document.hasFocus();"):
-            return
-        rd.press_tab()
-        time.sleep(0.2)
-    raise AssertionError("canvas window never gained keyboard focus")
 
 
 def _groups_by_id(canvas: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -111,7 +101,7 @@ def verify_canvas_groups(
 
     groups_before = set(_groups_by_id(mygo_call(automation, "Projects.GetCanvas", project)))
     with RemoteDesktopSession(env) as rd:
-        _ensure_canvas_focus(automation, rd)
+        rd.ensure_focus(automation)
         blank = automation.eval(
             "for(const [fx,fy] of [[0.5,0.16],[0.82,0.16],[0.18,0.16],[0.5,0.82]]){"
             "const x=innerWidth*fx,y=innerHeight*fy,h=document.elementFromPoint(x,y);"
@@ -265,7 +255,7 @@ def verify_canvas_groups_persisted(
     )
 
     with RemoteDesktopSession(env) as rd:
-        _ensure_canvas_focus(automation, rd)
+        rd.ensure_focus(automation)
         rd.click_selector(automation, f'[data-testid="canvas-group-title-{group_id}"]')
         wait_selector(
             automation,

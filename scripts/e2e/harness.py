@@ -715,19 +715,60 @@ def serve_status_notifier_watcher() -> None:
     import dbus.service
     from gi.repository import GLib
 
-    iface, props_iface = "org.kde.StatusNotifierWatcher", "org.freedesktop.DBus.Properties"
+    iface = "org.kde.StatusNotifierWatcher"
+    props_iface = "org.freedesktop.DBus.Properties"
+    ctl_iface = "org.kurobako.E2E.StatusNotifierWatcher"
 
     class Watcher(dbus.service.Object):
         def __init__(self, bus):
             super().__init__(bus, "/StatusNotifierWatcher")
             self.items: list[str] = []
+            self._item_owners: dict[str, str] = {}
+            self._reacquiring = False
 
-        @dbus.service.method(iface, in_signature="s", out_signature="")
-        def RegisterStatusNotifierItem(self, service):
+        @dbus.service.method(iface, in_signature="s", out_signature="", sender_keyword="sender")
+        def RegisterStatusNotifierItem(self, service, sender=None):
+            if sender:
+                self._item_owners[str(service)] = str(sender)
             if service not in self.items:
                 self.items.append(service)
                 self.StatusNotifierItemRegistered(service)
                 self.PropertiesChanged(iface, {"RegisteredStatusNotifierItems": dbus.Array(self.items, signature="s")}, [])
+
+        @dbus.service.method(ctl_iface, in_signature="", out_signature="")
+        def ReacquireBusName(self):
+            # 上游 libayatana-appindicator3-0.6.0 竞态：g_bus_watch_name 先于 g_bus_get 回调时
+            # name_appeared_handler 向 g_dbus_proxy_new 传入 NULL connection，watcher_proxy 永久为空且不重试；
+            # 短暂释放并重占 BusName 可再次触发 g_bus_watch_name，让已就绪的连接完成托盘注册。
+            # 退出条件：升级至包含对应修复的 libayatana-appindicator3 或 mygo 版本后移除
+            if self._reacquiring:
+                return
+            self._reacquiring = True
+            bus.release_name(iface)
+
+            def reacquire():
+                try:
+                    bus.request_name(iface, dbus.bus.NAME_FLAG_DO_NOT_QUEUE)
+                    self.StatusNotifierHostRegistered()
+                finally:
+                    self._reacquiring = False
+                return False
+
+            GLib.timeout_add(50, reacquire)
+
+        def on_name_owner_changed(self, name, _old_owner, new_owner):
+            if new_owner:
+                return
+            # 仅按失去所有权的 name 本身匹配，避免存活进程释放 well-known 名称时凭 old_owner 误删其托盘项
+            lost = str(name)
+            removed = [s for s in self.items if self._item_owners.get(s) == lost or str(s) == lost]
+            if not removed:
+                return
+            for service in removed:
+                self.items.remove(service)
+                self._item_owners.pop(service, None)
+                self.StatusNotifierItemUnregistered(service)
+            self.PropertiesChanged(iface, {"RegisteredStatusNotifierItems": dbus.Array(self.items, signature="s")}, [])
 
         @dbus.service.method(iface, in_signature="s", out_signature="")
         def RegisterStatusNotifierHost(self, _service):
@@ -772,9 +813,18 @@ def serve_status_notifier_watcher() -> None:
 
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     bus = dbus.SessionBus()
-    # BusName 与 Watcher 必须维持强引用，防止进入主循环前被垃圾回收
-    _owned = dbus.service.BusName(iface, bus=bus, do_not_queue=True)
+    # 先导出对象并订阅 NameOwnerChanged，再申请 BusName，避免抢占名号后短暂未导出对象
     watcher = Watcher(bus)
+    # 清理已退出进程的残留条目，避免多次冷启后 _open_tray_menu 反复撞上已失效对象
+    bus.add_signal_receiver(
+        watcher.on_name_owner_changed,
+        signal_name="NameOwnerChanged",
+        dbus_interface="org.freedesktop.DBus",
+        bus_name="org.freedesktop.DBus",
+        path="/org/freedesktop/DBus",
+    )
+    # BusName 必须维持强引用，防止进入主循环前被垃圾回收；ReacquireBusName 经 bus.release_name/request_name 重占名号
+    _owned = dbus.service.BusName(iface, bus=bus, do_not_queue=True)
     watcher.StatusNotifierHostRegistered()
     GLib.MainLoop().run()
 
@@ -800,6 +850,12 @@ def status_notifier_watcher(temp_path: Path, env: dict[str, str]):
                 try:
                     bus = dbus.bus.BusConnection(address)
                     if bus.name_has_owner("org.kde.StatusNotifierWatcher"):
+                        watcher = bus.get_object(
+                            "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", introspect=False
+                        )
+                        dbus.Interface(watcher, "org.freedesktop.DBus.Properties").GetAll(
+                            "org.kde.StatusNotifierWatcher", timeout=1
+                        )
                         break
                 except dbus.DBusException:
                     pass
@@ -850,22 +906,36 @@ def _open_tray_menu(pid: int, address: str | None) -> tuple[Any, Any, Any]:
         ]
         item = None
         matched_service = None
-        for service in services:
-            for path in (v for v in registered if v.startswith("/")):
-                try:
-                    props = dbus.Interface(
-                        bus.get_object(service, path, introspect=False), "org.freedesktop.DBus.Properties"
-                    ).GetAll("org.kde.StatusNotifierItem", timeout=2)
-                except dbus.DBusException:
-                    continue
-                if str(props.get("Id", "")).startswith(f"mygo-{pid}-"):
-                    item = props
-                    matched_service = service
+        all_paths = [v for v in registered if v.startswith("/")]
+        preferred_paths = [v for v in all_paths if f"mygo_{pid}_" in v]
+        fallback_paths = [v for v in all_paths if v not in preferred_paths]
+        probe_errors: list[str] = []
+        # 优先探测属于目标 pid 的路径，且单次 GetAll 超时收敛为 0.5s，避免次级只发连接阻塞整个轮询预算
+        for path_group in (preferred_paths, fallback_paths):
+            if not path_group:
+                continue
+            for service in services:
+                for path in path_group:
+                    try:
+                        props = dbus.Interface(
+                            bus.get_object(service, path, introspect=False), "org.freedesktop.DBus.Properties"
+                        ).GetAll("org.kde.StatusNotifierItem", timeout=0.5)
+                    except dbus.DBusException as exc:
+                        probe_errors.append(f"{service}{path}: {exc.get_dbus_name() or exc}")
+                        continue
+                    if str(props.get("Id", "")).startswith(f"mygo-{pid}-"):
+                        item = props
+                        matched_service = service
+                        break
+                if item is not None:
                     break
             if item is not None:
                 break
         if item is None or matched_service is None:
-            raise AssertionError("application tray item is not registered")
+            raise AssertionError(
+                f"application tray item is not registered "
+                f"(pid={pid}, services={services}, registered={registered}, errors={probe_errors})"
+            )
 
         menu_iface = dbus.Interface(bus.get_object(matched_service, str(item["Menu"])), "com.canonical.dbusmenu")
         return bus, menu_iface, dbus
@@ -898,18 +968,94 @@ def tray_menu_labels(pid: int, bus_address: str | None = None) -> list[str]:
             bus.close()
 
 
-def restore_from_tray(pid: int, *, label: str = "显示 Kurobako", bus_address: str | None = None) -> None:
-    address = bus_address or os.environ.get("DBUS_SESSION_BUS_ADDRESS")
-    bus, menu_iface, dbus = _open_tray_menu(pid, address)
+def _reacquire_sni_watcher(address: str | None) -> None:
+    import dbus
+
+    bus = dbus.bus.BusConnection(address) if address else dbus.SessionBus()
     try:
-        _, layout = menu_iface.GetLayout(0, -1, dbus.Array([], signature="s"))
-        target = find_menu_item(layout, label)
-        if target is None:
-            raise AssertionError(f"tray menu has no item labeled {label!r}")
-        menu_iface.Event(target, "clicked", dbus.UInt32(0, variant_level=1), 0)
+        watcher = bus.get_object("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", introspect=False)
+        dbus.Interface(watcher, "org.kurobako.E2E.StatusNotifierWatcher").ReacquireBusName(timeout=1)
+    except dbus.DBusException:
+        pass
     finally:
         if address:
             bus.close()
+
+
+def _poll_tray(
+    action: Callable[[], Any],
+    label: str,
+    *,
+    bus_address: str | None,
+    timeout: float,
+) -> Any:
+    address = bus_address or os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+    started = time.monotonic()
+    reacquired = False
+
+    def step() -> Any:
+        nonlocal reacquired
+        try:
+            return action()
+        except AssertionError as cause:
+            # 超过 2s 仍未注册时仅触发 1 次 Watcher 名号重占，恢复 libayatana-appindicator3 上游竞态；
+            # 若应用确未创建托盘，后续仍持续轮询直至 timeout 并稳定失败
+            if (
+                not reacquired
+                and time.monotonic() - started >= 2.0
+                and "application tray item is not registered" in str(cause)
+            ):
+                reacquired = True
+                _reacquire_sni_watcher(address)
+            raise
+
+    return wait_until(step, label, timeout=timeout, interval=0.1)
+
+
+def wait_tray_menu_labels(
+    pid: int,
+    expected: list[str],
+    label: str = "tray menu labels",
+    *,
+    bus_address: str | None = None,
+    timeout: float = 10.0,
+) -> list[str]:
+    """轮询等待应用托盘菜单标签与预期一致，超时时附带最后读取的标签与错误"""
+    last_labels: list[str] | None = None
+
+    def matched() -> list[str] | None:
+        nonlocal last_labels
+        labels = tray_menu_labels(pid, bus_address=bus_address)
+        last_labels = labels
+        return labels if labels == expected else None
+
+    try:
+        return _poll_tray(matched, label, bus_address=bus_address, timeout=timeout)
+    except AssertionError as cause:
+        raise AssertionError(f"{cause} (expected={expected!r}, last_labels={last_labels!r})") from cause
+
+
+def restore_from_tray(
+    pid: int, *, label: str = "显示 Kurobako", bus_address: str | None = None, timeout: float = 10.0
+) -> None:
+    address = bus_address or os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+
+    def click_target() -> bool:
+        bus, menu_iface, dbus = _open_tray_menu(pid, address)
+        try:
+            _, layout = menu_iface.GetLayout(0, -1, dbus.Array([], signature="s"))
+            target = find_menu_item(layout, label)
+            if target is None:
+                labels: list[str] = []
+                _collect_menu_labels(layout, labels)
+                raise AssertionError(f"tray menu has no item labeled {label!r} (got {labels!r})")
+            menu_iface.Event(target, "clicked", dbus.UInt32(0, variant_level=1), 0)
+            return True
+        finally:
+            if address:
+                bus.close()
+
+    _poll_tray(click_target, f"restore from tray ({label!r})", bus_address=address, timeout=timeout)
 
 
 def has_null_sink(objects: list[dict[str, Any]]) -> bool:

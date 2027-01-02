@@ -81,7 +81,7 @@ for (const file of allFiles) {
   }
 }
 
-// 2b. E2E Python 语法与未定义自由变量 AST 校验
+// 2b. E2E Python 语法、未定义自由变量与等待反模式 AST 校验
 const pyAstResult = spawnSync("python3", ["scripts/check-python-e2e-ast.py"], {
   encoding: "utf8",
 });

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 
 from .dom import (
     add_node,
@@ -96,12 +95,7 @@ def verify_canvas_search(
     assert trigger_hit, "canvas search trigger obscured"
 
     with RemoteDesktopSession(env) as rd:
-        for _ in range(3):
-            if automation.eval("return document.hasFocus();"):
-                break
-            rd.press_tab()
-            time.sleep(0.2)
-        assert automation.eval("return document.hasFocus();"), "window did not gain keyboard focus"
+        rd.ensure_focus(automation)
         automation.eval(
             "const canvas=document.querySelector('.ticket-canvas');canvas.focus();"
             "window.__searchKeyProbe=[];"

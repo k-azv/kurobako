@@ -408,7 +408,7 @@ def _step5_quit_wakes_wait(
         encoding="utf-8",
     )
     try:
-        time.sleep(0.5)
+        time.sleep(0.5)  # allow-sleep: negative assertion verifying task wait stays blocked before quit
         if wait_proc.poll() is not None:
             out, err = wait_proc.communicate(timeout=2.0)
             raise AssertionError(f"task wait exited before desktop quit (rc={wait_proc.returncode}, out={out!r}, err={err!r})")

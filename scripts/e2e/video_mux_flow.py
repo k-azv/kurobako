@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
-import time
 from typing import Any
 
 from e2e import db, dom
@@ -161,7 +160,7 @@ def _verify_mux_source_info_drawer(
     dom.click(automation, "[data-testid=node-context-metadata]")
     dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "mux source info drawer", visible=True)
     dom.wait_selector(automation, "[data-testid=viewer-derivation-operation]", "mux derivation op", visible=True)
-    time.sleep(0.25)
+    dom.wait_settled(automation, "[data-testid=viewer-metadata-panel]", "mux source info drawer settled", include_ancestors=True)
 
     drawer = automation.eval(
         "const panel=document.querySelector('[data-testid=viewer-metadata-panel]');"

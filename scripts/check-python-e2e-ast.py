@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Static AST gate for E2E Python modules: syntax and undefined free-variable check."""
+"""Static AST gate for E2E Python modules: syntax, undefined names, and timing rules."""
 
 from __future__ import annotations
 
 import ast
 import builtins
+import io
 from pathlib import Path
+import re
 import sys
+import tokenize
 
 BUILTIN_NAMES = set(dir(builtins)) | {
     "__name__",
@@ -20,6 +23,27 @@ BUILTIN_NAMES = set(dir(builtins)) | {
     "__annotations__",
 }
 COMPREHENSION_NODES = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+SLEEP_INFRA_ALLOWLIST = frozenset(
+    {"harness.py", "dom.py", "remote_desktop.py", "fake_provider.py", "media_fixtures.py"}
+)
+ALLOW_SLEEP_RE = re.compile(r"#\s*allow-sleep:\s*\S")
+WAIT_CALL_NAMES = frozenset({"wait_for", "wait_until"})
+ZOOM_LITERAL_MARKERS = ("zoom-fit", "zoom-out")
+COMPOUND_STMT_NODES = (
+    ast.FunctionDef,
+    ast.AsyncFunctionDef,
+    ast.ClassDef,
+    ast.If,
+    ast.For,
+    ast.AsyncFor,
+    ast.While,
+    ast.With,
+    ast.AsyncWith,
+    ast.Try,
+    ast.ExceptHandler,
+    ast.Match,
+    ast.match_case,
+) + ((ast.TryStar,) if hasattr(ast, "TryStar") else ())
 
 
 def _display_path(path: Path) -> str:
@@ -164,6 +188,283 @@ def _add_arg_names(args: ast.arguments, defs: set[str]) -> None:
         defs.add(args.vararg.arg)
     if args.kwarg:
         defs.add(args.kwarg.arg)
+
+
+def _allow_sleep_lines(source: str) -> set[int]:
+    lines: set[int] = set()
+    for tok in tokenize.generate_tokens(io.StringIO(source).readline):
+        if tok.type == tokenize.COMMENT and ALLOW_SLEEP_RE.search(tok.string):
+            lines.add(tok.start[0])
+    return lines
+
+
+def _is_str_expr(node: ast.AST) -> bool:
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, str)
+    if isinstance(node, ast.JoinedStr):
+        return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _is_str_expr(node.left) or _is_str_expr(node.right)
+    return False
+
+
+def _extract_str_text(node: ast.AST) -> str:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return "".join(
+            v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str)
+        )
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _extract_str_text(node.left) + _extract_str_text(node.right)
+    return ""
+
+
+def _resolve_scope_sleep_aliases(
+    body: list[ast.stmt],
+    outer_time_mods: frozenset[str],
+    outer_sleep_fns: frozenset[str],
+    args: ast.arguments | None = None,
+) -> tuple[frozenset[str], frozenset[str]]:
+    local_defs, _, _ = _gather_scope_bindings(body)
+    if args is not None:
+        _add_arg_names(args, local_defs)
+
+    time_mods = set(outer_time_mods) - local_defs
+    sleep_fns = set(outer_sleep_fns) - local_defs
+
+    def visit(node: ast.AST) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            return
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "time":
+                    time_mods.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == "time":
+            for alias in node.names:
+                if alias.name == "sleep":
+                    sleep_fns.add(alias.asname or alias.name)
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    for stmt in body:
+        visit(stmt)
+    return frozenset(time_mods), frozenset(sleep_fns)
+
+
+def _is_sleep_call(
+    node: ast.AST,
+    time_mods: frozenset[str],
+    sleep_fns: frozenset[str],
+) -> bool:
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    if isinstance(func, ast.Name) and func.id in sleep_fns:
+        return True
+    if (
+        isinstance(func, ast.Attribute)
+        and func.attr == "sleep"
+        and isinstance(func.value, ast.Name)
+        and func.value.id in time_mods
+    ):
+        return True
+    return False
+
+
+def _expr_has_zoom_str(node: ast.AST) -> bool:
+    if isinstance(node, COMPOUND_STMT_NODES):
+        return False
+    if _is_str_expr(node):
+        text = _extract_str_text(node)
+        return any(marker in text for marker in ZOOM_LITERAL_MARKERS)
+    return any(_expr_has_zoom_str(child) for child in ast.iter_child_nodes(node))
+
+
+def _has_zoom_literal(stmt: ast.stmt) -> bool:
+    if isinstance(stmt, COMPOUND_STMT_NODES):
+        return False
+
+    def visit(node: ast.AST) -> bool:
+        if isinstance(node, COMPOUND_STMT_NODES):
+            return False
+        if isinstance(node, ast.Call):
+            return any(_expr_has_zoom_str(arg) for arg in node.args) or any(
+                _expr_has_zoom_str(kw.value) for kw in node.keywords
+            )
+        return any(visit(child) for child in ast.iter_child_nodes(node))
+
+    return visit(stmt)
+
+
+def _find_sleep_call_line(
+    stmt: ast.stmt,
+    time_mods: frozenset[str],
+    sleep_fns: frozenset[str],
+) -> int | None:
+    if isinstance(stmt, COMPOUND_STMT_NODES):
+        return None
+
+    def visit(node: ast.AST) -> int | None:
+        if isinstance(node, COMPOUND_STMT_NODES):
+            return None
+        if _is_sleep_call(node, time_mods, sleep_fns):
+            return node.lineno
+        for child in ast.iter_child_nodes(node):
+            found = visit(child)
+            if found is not None:
+                return found
+        return None
+
+    return visit(stmt)
+
+
+def _wait_call_name(call: ast.Call) -> str | None:
+    if isinstance(call.func, ast.Name) and call.func.id in WAIT_CALL_NAMES:
+        return call.func.id
+    if isinstance(call.func, ast.Attribute) and call.func.attr in WAIT_CALL_NAMES:
+        return call.func.attr
+    return None
+
+
+def _has_opacity_proxy_str(node: ast.AST) -> bool:
+    if _is_str_expr(node):
+        text = _extract_str_text(node)
+        return "getComputedStyle" in text and "opacity" in text and "getAnimations" not in text
+    return any(_has_opacity_proxy_str(child) for child in ast.iter_child_nodes(node))
+
+
+def _check_e2e_timing_rules(
+    tree: ast.Module,
+    source: str,
+    label: str,
+    filename: str,
+) -> list[str]:
+    errors: list[str] = []
+    check_sleep = filename not in SLEEP_INFRA_ALLOWLIST
+    check_opacity = filename != "dom.py"
+    allow_sleep_lines = _allow_sleep_lines(source) if check_sleep else set()
+
+    def check_expr(
+        node: ast.AST,
+        time_mods: frozenset[str],
+        sleep_fns: frozenset[str],
+        nested_time_mods: frozenset[str],
+        nested_sleep_fns: frozenset[str],
+    ) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for dec in node.decorator_list:
+                check_expr(dec, time_mods, sleep_fns, nested_time_mods, nested_sleep_fns)
+            for default in list(node.args.defaults) + [
+                d for d in node.args.kw_defaults if d is not None
+            ]:
+                check_expr(default, time_mods, sleep_fns, nested_time_mods, nested_sleep_fns)
+            child_time, child_sleep = _resolve_scope_sleep_aliases(
+                node.body, nested_time_mods, nested_sleep_fns, node.args
+            )
+            check_stmt_list(node.body, child_time, child_sleep, child_time, child_sleep)
+            return
+        if isinstance(node, ast.ClassDef):
+            for dec in node.decorator_list:
+                check_expr(dec, time_mods, sleep_fns, nested_time_mods, nested_sleep_fns)
+            for base in node.bases:
+                check_expr(base, time_mods, sleep_fns, nested_time_mods, nested_sleep_fns)
+            for kw in node.keywords:
+                check_expr(kw.value, time_mods, sleep_fns, nested_time_mods, nested_sleep_fns)
+            # Class body bindings are invisible to nested functions, classes, and lambdas in Python.
+            child_time, child_sleep = _resolve_scope_sleep_aliases(node.body, time_mods, sleep_fns)
+            check_stmt_list(node.body, child_time, child_sleep, nested_time_mods, nested_sleep_fns)
+            return
+        if isinstance(node, ast.Lambda):
+            for default in list(node.args.defaults) + [
+                d for d in node.args.kw_defaults if d is not None
+            ]:
+                check_expr(default, time_mods, sleep_fns, nested_time_mods, nested_sleep_fns)
+            param_names: set[str] = set()
+            _add_arg_names(node.args, param_names)
+            lam_time = nested_time_mods - param_names
+            lam_sleep = nested_sleep_fns - param_names
+            check_expr(node.body, lam_time, lam_sleep, lam_time, lam_sleep)
+            return
+        if isinstance(node, COMPREHENSION_NODES):
+            comp_defs: set[str] = set()
+            cur_time = nested_time_mods
+            cur_sleep = nested_sleep_fns
+            for idx, gen in enumerate(node.generators):
+                if idx == 0:
+                    check_expr(gen.iter, time_mods, sleep_fns, nested_time_mods, nested_sleep_fns)
+                else:
+                    check_expr(gen.iter, cur_time, cur_sleep, cur_time, cur_sleep)
+                _collect_target_names(gen.target, comp_defs)
+                cur_time = nested_time_mods - comp_defs
+                cur_sleep = nested_sleep_fns - comp_defs
+                for cond in gen.ifs:
+                    check_expr(cond, cur_time, cur_sleep, cur_time, cur_sleep)
+            if isinstance(node, ast.DictComp):
+                check_expr(node.key, cur_time, cur_sleep, cur_time, cur_sleep)
+                check_expr(node.value, cur_time, cur_sleep, cur_time, cur_sleep)
+            else:
+                check_expr(node.elt, cur_time, cur_sleep, cur_time, cur_sleep)
+            return
+        if isinstance(node, ast.Call):
+            end_lineno = getattr(node, "end_lineno", node.lineno)
+            if (
+                check_sleep
+                and _is_sleep_call(node, time_mods, sleep_fns)
+                and node.lineno not in allow_sleep_lines
+                and (node.lineno - 1) not in allow_sleep_lines
+                and end_lineno not in allow_sleep_lines
+            ):
+                errors.append(
+                    f"[e2e-py-sleep] {label}:{node.lineno} forbidden unannotated sleep call; "
+                    "use condition wait or annotate with # allow-sleep: <reason>"
+                )
+            if check_opacity and (wait_name := _wait_call_name(node)) is not None:
+                if wait_name == "wait_for":
+                    target_args = list(node.args[:2]) + [
+                        kw.value for kw in node.keywords if kw.arg in ("script", "condition")
+                    ]
+                else:
+                    target_args = list(node.args[:1]) + [
+                        kw.value for kw in node.keywords if kw.arg == "predicate"
+                    ]
+                if any(_has_opacity_proxy_str(arg) for arg in target_args):
+                    errors.append(
+                        f"[e2e-py-opacity-wait] {label}:{node.lineno} {wait_name}() waits on "
+                        "getComputedStyle/opacity without getAnimations; use dom.wait_settled()"
+                    )
+        for attr in ("body", "orelse", "finalbody"):
+            child_list = getattr(node, attr, None)
+            if isinstance(child_list, list) and child_list and isinstance(child_list[0], ast.stmt):
+                check_stmt_list(child_list, time_mods, sleep_fns, nested_time_mods, nested_sleep_fns)
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.stmt) and any(
+                isinstance(getattr(node, attr, None), list) and child in getattr(node, attr)
+                for attr in ("body", "orelse", "finalbody")
+            ):
+                continue
+            check_expr(child, time_mods, sleep_fns, nested_time_mods, nested_sleep_fns)
+
+    def check_stmt_list(
+        stmts: list[ast.stmt],
+        time_mods: frozenset[str],
+        sleep_fns: frozenset[str],
+        nested_time_mods: frozenset[str],
+        nested_sleep_fns: frozenset[str],
+    ) -> None:
+        for idx, stmt in enumerate(stmts):
+            if idx + 1 < len(stmts) and _has_zoom_literal(stmt):
+                sleep_line = _find_sleep_call_line(stmts[idx + 1], time_mods, sleep_fns)
+                if sleep_line is not None:
+                    errors.append(
+                        f"[e2e-py-zoom-sleep] {label}:{sleep_line} forbidden sleep immediately "
+                        "after zoom-fit/zoom-out; use dom.wait_viewport_stable()"
+                    )
+            check_expr(stmt, time_mods, sleep_fns, nested_time_mods, nested_sleep_fns)
+
+    mod_time, mod_sleep = _resolve_scope_sleep_aliases(tree.body, frozenset(), frozenset())
+    check_stmt_list(tree.body, mod_time, mod_sleep, mod_time, mod_sleep)
+    return errors
 
 
 def check_file(path: Path) -> list[str]:
@@ -331,6 +632,7 @@ def check_file(path: Path) -> list[str]:
             check_expr(stmt, visible, nested_outer)
 
     walk_scope(tree.body, [], kind="module")
+    errors.extend(_check_e2e_timing_rules(tree, source, label, path.name))
     return errors
 
 

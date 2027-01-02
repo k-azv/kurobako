@@ -1,7 +1,44 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { applyPlaybackVolume, usePlaybackVolume } from "./playbackVolume";
+import {
+  applyPlaybackGain,
+  applyPlaybackVolume,
+  playbackVolumeToGain,
+  usePlaybackVolume,
+  type PlaybackVolumeState,
+} from "./playbackVolume";
+
+const VOLUME_REALIGN_TOLERANCE = 1e-4;
+const MAX_VOLUME_REALIGN_ATTEMPTS = 3;
+
+export function bindVolumeRealign(
+  element: HTMLMediaElement,
+  getVolumeState: () => PlaybackVolumeState,
+): { cleanup: () => void; reset: () => void } {
+  let attempts = 0;
+  // WebKitGTK/GStreamer 在快速拖滑块时可能把上一步的异步 volumechange 晚到回写到 <audio>/<video>，
+  // 仅靠 React useEffect 单次写入会被旧增益覆盖（media_playback 曾实测停在 0.65²）；
+  // 此处监听 volumechange 有界重对齐且不覆写 element.muted，守卫见 tests/playbackVolume.test.ts
+  const onVolumeChange = () => {
+    const expectedGain = playbackVolumeToGain(getVolumeState().sliderPct);
+    if (
+      Math.abs(element.volume - expectedGain) <= VOLUME_REALIGN_TOLERANCE ||
+      attempts >= MAX_VOLUME_REALIGN_ATTEMPTS
+    ) {
+      return;
+    }
+    attempts += 1;
+    applyPlaybackGain(element, expectedGain, element.muted);
+  };
+  element.addEventListener("volumechange", onVolumeChange);
+  return {
+    cleanup: () => element.removeEventListener("volumechange", onVolumeChange),
+    reset: () => {
+      attempts = 0;
+    },
+  };
+}
 
 interface MediaConsumerState {
   readonly counts: Readonly<Record<string, number>>;
@@ -65,12 +102,32 @@ export function useManagedMediaElement(
 ): RefObject<HTMLMediaElement | null> {
   const player = useManagedMediaSource(url, active, target);
   const volumeState = usePlaybackVolume();
+  const volumeStateRef = useRef(volumeState);
+  const resetRealignRef = useRef<(() => void) | null>(null);
+  volumeStateRef.current = volumeState;
 
   useEffect(() => {
     const element = target === undefined ? player.current : target;
     if (!element) return;
+    resetRealignRef.current?.();
     applyPlaybackVolume(element, volumeState);
   }, [url, active, target, player, volumeState]);
+
+  useEffect(() => {
+    const element = target === undefined ? player.current : target;
+    if (!element || !active) {
+      resetRealignRef.current = null;
+      return;
+    }
+    const binding = bindVolumeRealign(element, () => volumeStateRef.current);
+    resetRealignRef.current = binding.reset;
+    return () => {
+      binding.cleanup();
+      if (resetRealignRef.current === binding.reset) {
+        resetRealignRef.current = null;
+      }
+    };
+  }, [url, active, target, player]);
 
   return player;
 }

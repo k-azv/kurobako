@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 from typing import Any
 
 from . import dom
@@ -168,7 +167,7 @@ def click_undo_notice_and_verify(
     wait_for(automation, f"const d=document.querySelector('[data-testid=node-configuration-dock]');return {dock_cond};", f"{label} panel state")
     wait_for(automation, f"return document.querySelector('.react-flow__node[data-id=\"{node_id}\"]')?.classList.contains('selected')===true;", f"{label} selects node")
     wait_for(automation, _centered_on_node_script(node_id, 3.0), f"{label} centers camera", timeout=5.0)
-    time.sleep(0.35)
+    dom.wait_viewport_stable(automation, f"{label} camera settle")
     assert automation.eval(_centered_on_node_script(node_id, 3.0)), f"{label} camera center did not settle"
     if viewport_before is not None:
         after = dom.read_viewport(automation)
@@ -218,11 +217,7 @@ def verify_canvas_redo_shortcuts(
     rd: RemoteDesktopSession,
 ) -> None:
     """单次 Ctrl+Shift+Z 画布重做烟测，随后还原回撤销前基线"""
-    for _ in range(4):
-        if automation.eval("return document.hasFocus();"):
-            break
-        rd.press_tab()
-        time.sleep(0.15)
+    rd.ensure_focus(automation)
     after_drag_entry = next(e for e in after_drag["nodes"] if e["node"]["id"] == node_id)
     before_drag_entry = next(e for e in before_undo["nodes"] if e["node"]["id"] == node_id)
     assert (after_drag_entry["x"], after_drag_entry["y"]) != (before_drag_entry["x"], before_drag_entry["y"])
@@ -304,11 +299,7 @@ def verify_receipt_redo_shortcut_loop(
     """回执定向撤销后条目进入 Redo 栈：合法焦点按快捷键重做并验证版本配置恢复、可点击轻提示与基线还原"""
     dom.close_config(automation)
     with RemoteDesktopSession(env) as rd:
-        for _ in range(3):
-            if automation.eval("return document.hasFocus();"):
-                break
-            rd.press_tab()
-            time.sleep(0.15)
+        rd.ensure_focus(automation)
         automation.eval("document.querySelector('.ticket-canvas').focus();return true;")
         rd.press_keycode(KEY_Z, ctrl=True, shift=True)
         wait_until(

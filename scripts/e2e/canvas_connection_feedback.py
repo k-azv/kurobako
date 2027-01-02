@@ -15,15 +15,6 @@ ALL_ITEM = "[data-testid=canvas-connection-visibility-all]"
 HIDDEN_ITEM = "[data-testid=canvas-connection-visibility-hidden]"
 
 
-def _ensure_keyboard_focus(automation: Automation, rd: RemoteDesktopSession) -> None:
-    for _ in range(3):
-        if automation.eval("return document.hasFocus();"):
-            return
-        rd.press_tab()
-        time.sleep(0.2)
-    raise AssertionError("page never gained keyboard focus")
-
-
 def _select_visibility(
     automation: Automation, rd: RemoteDesktopSession, item: str, label: str
 ) -> None:
@@ -62,8 +53,8 @@ def _glide(
             start[0] + (end[0] - start[0]) * fraction,
             start[1] + (end[1] - start[1]) * fraction,
         )
-        time.sleep(0.02)
-    time.sleep(0.08)
+        time.sleep(0.02)  # allow-sleep: pointer drag step pacing
+    time.sleep(0.08)  # allow-sleep: pointer glide end settle before snap check
 
 
 def verify_canvas_connection_feedback(
@@ -111,7 +102,7 @@ def verify_canvas_connection_feedback(
         )
 
     with RemoteDesktopSession(env) as rd:
-        _ensure_keyboard_focus(automation, rd)
+        rd.ensure_focus(automation)
         _select_visibility(automation, rd, HIDDEN_ITEM, "连线显示：全部隐藏")
         wait_for(automation, "return document.querySelectorAll('.react-flow__edge').length===0;", "hidden edges baseline")
         dom.deselect_canvas(automation)
@@ -121,13 +112,13 @@ def verify_canvas_connection_feedback(
         rd.click_point(automation, a_pt[0], a_pt[1])
         dom.close_config(automation)
         automation.eval("window.dispatchEvent(new Event('blur'));return true;")
-        time.sleep(0.05)
+        time.sleep(0.05)  # allow-sleep: post-synthetic blur settle before Shift down
         rd.key_down(KEY_LEFTSHIFT)
         try:
-            time.sleep(0.1)
+            time.sleep(0.1)  # allow-sleep: Shift key hold before click
             rd.click_point(automation, b_pt[0], b_pt[1])
         finally:
-            time.sleep(0.1)
+            time.sleep(0.1)  # allow-sleep: Shift key hold before key_up
             rd.key_up(KEY_LEFTSHIFT)
         wait_for(
             automation,

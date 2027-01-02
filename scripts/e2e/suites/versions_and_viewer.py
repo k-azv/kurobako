@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import time
 from typing import Any
 
 from e2e import dom, harness, providers
@@ -372,7 +371,7 @@ def run(ctx: harness.SuiteContext) -> None:
 
             dom.click(automation, f"[data-testid=version-trigger-{state['audio']}]")
             dom.wait_selector(automation, f"[data-testid=audio-version-drawer-{state['audio']}]", "restart audio version drawer")
-            time.sleep(0.25)
+            dom.wait_settled(automation, f"[data-testid=audio-version-drawer-{state['audio']}]", "restart audio version drawer settled")
             ctx.capture_screenshot(automation)
             dom.flush_pending(automation)
             automation.eval("window.__kurobakoE2EConfirmQuit=()=>true;return true;")

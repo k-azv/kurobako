@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import time
 from typing import Any
 
 from . import dom
@@ -42,16 +41,22 @@ def verify_node_resize(
 
     existing = dom.node_ids(automation)
     if existing:
+        existing_positions = [
+            {"id": nid, "x": 120 + (idx % 4) * 320, "y": 1200 + (idx // 4) * 320, "z_index": 1 + idx}
+            for idx, nid in enumerate(existing)
+        ]
         dom.mygo_call(
             automation,
             "Projects.UpdateNodePositions",
             project,
-            [
-                {"id": nid, "x": 120 + (idx % 4) * 320, "y": 1200 + (idx // 4) * 320, "z_index": 1 + idx}
-                for idx, nid in enumerate(existing)
-            ],
+            existing_positions,
         )
         dom.flush_pending(automation)
+        dom.wait_node_positions(
+            automation,
+            {item["id"]: (float(item["x"]), float(item["y"])) for item in existing_positions},
+            "existing nodes cleared for resize",
+        )
 
     hero_id = dom.add_node(automation, "image")
     # 使用非 16:9 比例 (320×200 = 1.6)，验证等比锁定底层素材固有比例
@@ -73,6 +78,7 @@ def verify_node_resize(
         [{"id": hero_id, "x": 400, "y": 200, "z_index": 15}],
     )
     dom.flush_pending(automation)
+    dom.wait_node_positions(automation, {hero_id: (400.0, 200.0)}, "hero node positioned for resize")
     # add_node 自动落位会触发视角居中，必须在移动 hero_id 之后重置视口，避免节点落在视口外
     dom.mygo_call(automation, "Projects.UpdateViewport", project, {"x": 0, "y": 0, "zoom": 1.0})
     wait_for(
@@ -85,11 +91,7 @@ def verify_node_resize(
     before_layout = _node_layout(automation, project, hero_id)
 
     with RemoteDesktopSession(env) as rd:
-        for _ in range(3):
-            if automation.eval("return document.hasFocus();"):
-                break
-            rd.press_tab()
-            time.sleep(0.15)
+        rd.ensure_focus(automation)
         dom.deselect_canvas(automation)
         rd.click_selector(automation, f"[data-testid=node-name-label-floating-{hero_id}]")
         se_sel = f"[data-testid=resize-handle-{hero_id}-se]"

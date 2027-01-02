@@ -50,21 +50,28 @@ def _verify_home_tab_and_menu_focus(automation: harness.Automation, rd: RemoteDe
     project_id = dom.create_project(automation, f"E2E 焦点模态 {time.strftime('%H%M%S')}")
     dom.back_to_projects(automation)
     dom.wait_selector(automation, "[data-testid=project-search-input]", "project home")
-    if not automation.eval("return document.hasFocus();"):
-        rd.press_tab()
-        time.sleep(0.2)
+    rd.ensure_focus(automation)
     automation.eval(
         f"document.querySelector('[data-testid=open-project-{project_id}]').focus();"
         "if(Array.isArray(window.__focusProbeLog))window.__focusProbeLog.length=0;return true;"
     )
     more_id = f"project-card-more-{project_id}"
-    for _ in range(3):
-        rd.press_tab()
-        time.sleep(0.2)
-        if automation.eval("return document.activeElement?.getAttribute('data-testid');") == more_id:
-            break
-    else:
-        raise AssertionError("trusted Tab did not reach the card more actions control")
+    try:
+        for _ in range(3):
+            automation.eval("window.__prevFocusEl = document.activeElement; return true;")
+            rd.press_tab()
+            harness.wait_for(
+                automation,
+                "return document.activeElement !== window.__prevFocusEl;",
+                "trusted Tab advances focus",
+                timeout=5.0,
+            )
+            if automation.eval("return document.activeElement?.getAttribute('data-testid');") == more_id:
+                break
+        else:
+            raise AssertionError("trusted Tab did not reach the card more actions control")
+    finally:
+        automation.eval("delete window.__prevFocusEl; return true;")
     probe_log = automation.eval(
         "return {hasFocus:document.hasFocus(),active:document.activeElement?.getAttribute('data-testid'),log:window.__focusProbeLog??null};"
     )
@@ -172,9 +179,7 @@ def _verify_canvas_modality_and_stage_edge(
     dom.import_node_media(automation, dark_id, dark_path)
 
     # 1 个代表画布控件：真实指针点击无环 vs 可信 Tab 显环
-    if not automation.eval("return document.hasFocus();"):
-        rd.press_tab()
-        harness.wait_for(automation, "return document.hasFocus();", "window focus before pointer ring check")
+    rd.ensure_focus(automation)
     automation.eval(
         "const el=document.querySelector('[data-testid=zoom-fit]');if(!el)throw new Error('missing zoom-fit');"
         "if(document.activeElement===el)el.blur();el.scrollIntoView({block:'nearest',inline:'nearest'});return true;"

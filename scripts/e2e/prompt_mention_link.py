@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import time
 
 from . import dom, providers
 from .harness import Automation, wait_for
@@ -13,15 +12,6 @@ from .remote_desktop import KEY_Z, RemoteDesktopSession
 
 PROMPT_INPUT = "[data-testid=configuration-prompt-input]"
 DOCK = "[data-testid=node-configuration-dock]"
-
-
-def _ensure_keyboard_focus(automation: Automation, rd: RemoteDesktopSession) -> None:
-    for _ in range(3):
-        if automation.eval("return document.hasFocus();"):
-            return
-        rd.press_tab()
-        time.sleep(0.2)
-    raise AssertionError("page never gained keyboard focus")
 
 
 def _wait_prompt_ready(automation: Automation, expected_text: str, label: str) -> None:
@@ -73,6 +63,11 @@ def verify_prompt_mention_link(
         ],
     )
     dom.flush_pending(automation)
+    dom.wait_node_positions(
+        automation,
+        {source_id: (140.0, float(base_y)), target_id: (560.0, float(base_y))},
+        "prompt mention arranged nodes",
+    )
     target_vy = 160.0 - base_y
     dom.mygo_call(automation, "Projects.UpdateViewport", project, {"x": 0.0, "y": target_vy, "zoom": 1.0})
     wait_for(
@@ -99,7 +94,7 @@ def verify_prompt_mention_link(
     edge_id = f"{source_id}->{target_id}"
 
     with RemoteDesktopSession(env) as rd:
-        _ensure_keyboard_focus(automation, rd)
+        rd.ensure_focus(automation)
         dom.open_config(automation, target_id)
         _wait_prompt_ready(automation, "开场", "baseline prompt reopened")
 

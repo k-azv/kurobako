@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
-import time
 from urllib.request import urlopen
 
 from .canvas_pointer import marquee_around
@@ -30,15 +29,6 @@ from .dom import (
 from .harness import Automation, stop_process, wait_for, wait_until
 from .media_fixtures import write_png
 from .remote_desktop import KEY_C, KEY_V, RemoteDesktopSession, read_png_rgb
-
-
-def _ensure_keyboard_focus(automation: Automation, rd: RemoteDesktopSession) -> None:
-    for _ in range(3):
-        if automation.eval("return document.hasFocus();"):
-            return
-        rd.press_tab()
-        time.sleep(0.2)
-    raise AssertionError("page never gained keyboard focus")
 
 
 def _click_blank_pane(automation: Automation, rd: RemoteDesktopSession) -> None:
@@ -141,7 +131,7 @@ def verify_canvas_copy_paste(
     edges_before = set(canvas_edges(automation))
 
     with RemoteDesktopSession(env) as rd:
-        _ensure_keyboard_focus(automation, rd)
+        rd.ensure_focus(automation)
         _click_blank_pane(automation, rd)
         wait_for(
             automation,

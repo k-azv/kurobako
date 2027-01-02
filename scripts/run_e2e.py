@@ -514,6 +514,11 @@ def main(argv: list[str] | None = None) -> int:
                 results[name] = res
                 print_suite_status(res)
         else:
+            # 优先读取进程亲和核数，确保 taskset/cpuset 限制下也能触发低核并发降级
+            available_cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 2)
+            if workers >= 2 and available_cpus <= workers * 2:
+                # 低核并发时避免各无头会话默认拉起 2 个 llvmpipe 线程导致 CPU 过载
+                os.environ.setdefault("LP_NUM_THREADS", "1")
             mp_ctx = multiprocessing.get_context("spawn")
             pool = ProcessPoolExecutor(
                 max_workers=workers,

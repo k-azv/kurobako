@@ -106,6 +106,18 @@ def verify_batch_export_flow(
             {"id": vid_node, "x": 860, "y": 220, "z_index": 5},
         ],
     )
+    dom.flush_pending(automation)
+    dom.wait_node_positions(
+        automation,
+        {
+            img_primary: (120.0, 120.0),
+            img_dup: (400.0, 120.0),
+            aud_node: (120.0, 320.0),
+            txt_node: (400.0, 320.0),
+            vid_node: (860.0, 220.0),
+        },
+        "batch export arranged nodes",
+    )
     dom.click(automation, "[data-testid=zoom-fit]")
     dom.wait_viewport_stable(automation, "batch export fit view")
     dom.flush_pending(automation)

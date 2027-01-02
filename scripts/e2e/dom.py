@@ -234,6 +234,8 @@ def drag_slider(
     automation: Automation, selector: str, start_fraction: float, end_fraction: float,
     *, vertical: bool = False, steps: int = 4, exit_outside: bool = False, mid_check: str | None = None,
 ) -> Any:
+    # 弹出层展开动画期间滑块包围盒仍在偏移，先等目标及祖先链有限动画收敛后再读取坐标
+    wait_settled(automation, selector, f"slider {selector} settled", include_ancestors=True, check_opacity=False, timeout=5.0)
     sx = "r.left+r.width/2" if vertical else f"r.left+r.width*{start_fraction}"
     sy = f"r.bottom-r.height*{start_fraction}" if vertical else "r.top+r.height/2"
     ex_a = "r.left+r.width/2" if vertical else f"r.left+r.width*{end_fraction}"
@@ -488,6 +490,30 @@ def node_flow_position(automation: Automation, node_id: str) -> dict[str, float]
     )
 
 
+def wait_node_positions(
+    automation: Automation,
+    positions: dict[str, tuple[float, float]],
+    label: str = "node positions",
+    *,
+    tolerance: float = 1.0,
+    timeout: float = 10.0,
+) -> None:
+    """等待指定节点在 DOM transform 矩阵中的画布坐标收敛到目标位置容差内"""
+    if not positions:
+        return
+    expected = {nid: [float(x), float(y)] for nid, (x, y) in positions.items()}
+    wait_for(
+        automation,
+        f"const exp={json.dumps(expected)},tol={float(tolerance)};"
+        "return Object.entries(exp).every(([id,[wx,wy]])=>{"
+        "const el=document.querySelector('.react-flow__node[data-id=\"'+CSS.escape(id)+'\"]');if(!el)return false;"
+        "const m=new DOMMatrixReadOnly(getComputedStyle(el).transform);"
+        "return Number.isFinite(m.m41)&&Number.isFinite(m.m42)&&Math.abs(m.m41-wx)<=tol&&Math.abs(m.m42-wy)<=tol;});",
+        label,
+        timeout=timeout,
+    )
+
+
 def drag_node(automation: Automation, node_id: str, dx: float, dy: float, *, inspect: Callable[[], None] | None = None) -> None:
     automation.eval(
         f"const n=document.querySelector('[data-id=\"{node_id}\"]'),r=n.getBoundingClientRect(),px=r.left+24,py=r.top+24;"
@@ -577,11 +603,11 @@ def open_config(automation: Automation, node_id: str, *, click_fraction: tuple[f
     ready = f"const c=document.querySelector({json.dumps(sel)});if(!c)return false;const r=c.getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.width>80&&Boolean(h?.closest({json.dumps(sel)}));"
     if not automation.eval(ready):
         click(automation, "[data-testid=zoom-fit]")
-        time.sleep(0.35)
+        wait_viewport_stable(automation, f"zoom-fit for config {node_id}", timeout=5.0)
     wait_for(automation, ready, f"config target {node_id}")
     real_click(automation, sel, x_fraction=click_fraction[0], y_fraction=click_fraction[1])
     wait_for(automation, f"return document.querySelector('[data-testid=node-configuration-dock]')?.dataset.nodeId==={json.dumps(node_id)};", f"config dock {node_id}")
-    time.sleep(0.3)
+    wait_settled(automation, "[data-testid=node-configuration-dock]", f"config dock {node_id} settled", timeout=5.0)
 
 
 def close_config(automation: Automation) -> None:
@@ -821,17 +847,37 @@ def wait_task(automation: Automation, project_id: str, predicate: Callable[[dict
     return wait_until(lambda: next((t for t in mygo_call(automation, "Generation.GetProjectTasksSnapshot", project_id, 50)["list_tasks"] if predicate(t)), None), label, timeout=timeout)
 
 
-def wait_dialog_settled(automation: Automation, selector: str, label: str = "dialog settled") -> None:
+def wait_settled(
+    automation: Automation,
+    selector: str,
+    label: str | None = None,
+    *,
+    include_ancestors: bool = False,
+    check_opacity: bool = True,
+    timeout: float = 10.0,
+) -> None:
+    """等待元素可见、非零尺寸、可选完全不透明且无有限运行中动画，并额外等待双 rAF 收敛"""
+    sel = json.dumps(selector)
+    opacity_js = "if(Number(cs.opacity)<0.999)return false;" if check_opacity else ""
+    next_js = "cur.parentElement" if include_ancestors else "null"
     wait_for(
         automation,
-        f"const d=document.querySelector({json.dumps(selector)});"
-        "if(!d)return false;"
-        "const cs=getComputedStyle(d);"
-        "const anims=d.getAnimations?d.getAnimations().filter(a=>a.playState==='running'):[];"
-        "return cs.opacity==='1'&&anims.length===0;",
-        label,
+        f"const el=document.querySelector({sel});if(!el)return false;"
+        "const r=el.getBoundingClientRect(),cs=getComputedStyle(el);"
+        "if(r.width<=0||r.height<=0||cs.visibility==='hidden'||cs.display==='none')return false;"
+        f"{opacity_js}"
+        f"for(let cur=el;cur;cur={next_js}){{"
+        "const running=cur.getAnimations?cur.getAnimations().some(a=>a.playState==='running'&&a.effect?.getComputedTiming?.().iterations!==Infinity):false;"
+        "if(running)return false;}"
+        "return true;",
+        label or f"{selector} settled",
+        timeout=timeout,
     )
     automation.eval("await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return true;")
+
+
+def wait_dialog_settled(automation: Automation, selector: str, label: str = "dialog settled") -> None:
+    wait_settled(automation, selector, label)
 
 
 def read_tooltip(automation: Automation, selector: str, label: str, *, expected: str | None = None) -> str:
